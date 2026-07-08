@@ -215,3 +215,19 @@ docs/
 *.DS_Store*
 *.png
 *.pth
+
+# Bench harness: downloaded datasets (large, reproducible via download scripts)
+data/ett/
+data/weather/
+data/ecl/
+data/traffic/
+data/exchange_rate/
+data/ili/
+data/m3/
+data/wti/
+data/synthetic/cache/
+
+# Bench harness: experiment run outputs
+experiments/**/results/
+experiments/**/*.log
+*.npy
