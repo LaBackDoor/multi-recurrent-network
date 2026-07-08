@@ -15,6 +15,7 @@ class _FakeDS(Dataset):
     """2 channels, 3 windows each, channel-major. y encodes (channel, origin)."""
 
     n_windows_per_channel = 3
+    n_channels = 2
 
     def __init__(self):
         self.items = [(c, o) for c in range(2) for o in range(3)]
@@ -35,7 +36,7 @@ class _ZeroModel(nn.Module):
 
 
 def test_per_origin_se_pools_over_channels():
-    se = per_origin_se(_ZeroModel(), _FakeDS(), torch.device("cpu"), n_channels=2)
+    se = per_origin_se(_ZeroModel(), _FakeDS(), torch.device("cpu"))
     # channel 0 SE over origins: 0,1,4 ; channel 1: 100,121,144
     # pooled per origin: mean(0,100)=50, mean(1,121)=61, mean(4,144)=74
     assert np.allclose(se, [50.0, 61.0, 74.0])

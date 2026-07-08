@@ -27,7 +27,7 @@ def per_origin_se(
     model: torch.nn.Module,
     dataset,
     device: torch.device,
-    n_channels: int = 7,
+    n_channels: Optional[int] = None,
     batch_size: int = 256,
 ) -> np.ndarray:
     """Per-forecast-origin squared error, averaged across channels.
@@ -41,6 +41,10 @@ def per_origin_se(
     Returns:
         array of length ``dataset.n_windows_per_channel``.
     """
+    if n_channels is None:
+        n_channels = getattr(dataset, "n_channels", None)
+    if n_channels is None:
+        raise ValueError("n_channels not given and dataset exposes no .n_channels")
     model.eval()
     loader = DataLoader(dataset, batch_size=batch_size, shuffle=False)
     per_window = []
