@@ -25,6 +25,7 @@ from torch.utils.data import DataLoader
 from bench.data.download import ensure_etth1
 from bench.data.ltsf import LTSFWindowDataset, fit_scaler, load_ett_frame
 from bench.data.splits import informer_ett_borders
+from bench.models.gridfix import out_of_grid_fraction
 from bench.models.registry import build, count_params
 from bench.train.loop import fit
 from bench.train.metrics import per_origin_se
@@ -113,6 +114,12 @@ def run_one(cfg: dict) -> Tuple[dict, np.ndarray]:
     test_mse, test_mae = _evaluate(model, test_loader, device)
     se = per_origin_se(model, test_ds, device)
 
+    # Out-of-grid diagnostic (only on MR-KAN finals, to avoid HPO overhead):
+    # fraction of real evolved memory states falling outside the spline knots.
+    oog = None
+    if cfg.get("diagnostics") and cfg["model"] == "mrkan_v1":
+        oog = float(out_of_grid_fraction(model, train_loader, n_batches=4))
+
     result = {
         "run_id": cfg["run_id"],
         "model": cfg["model"],
@@ -125,6 +132,7 @@ def run_one(cfg: dict) -> Tuple[dict, np.ndarray]:
         "test_mse": float(test_mse),
         "test_mae": float(test_mae),
         "wall_clock_s": float(wall),
+        "out_of_grid_frac": oog,
         "git_sha": _git_sha(),
         "torch": torch.__version__,
         "device": str(device),
