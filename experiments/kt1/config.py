@@ -19,8 +19,10 @@ TIER_S = (5000, 6000)
 FINALS_SEEDS = (42, 0, 1, 2, 3)
 SELECTION_SEED = 7
 HPO_TRIALS = 24
-MAX_EPOCHS = 200
+MAX_EPOCHS = 200  # finals: train the selected config to convergence
 PATIENCE = 20
+HPO_MAX_EPOCHS = 50  # HPO trials only need enough to *rank* configs, not converge
+HPO_PATIENCE = 12
 
 DM_MAX_LAG = 2 * H  # 192 — calibrated so the overlapping-window null hits nominal α
 NONINF_MARGIN = 0.02  # C1 δ
@@ -59,8 +61,8 @@ def _model_base(model: str, structures: dict) -> dict:
         "L": L,
         "H": H,
         "dataset": "etth1",
-        "max_epochs": MAX_EPOCHS,
-        "patience": PATIENCE,
+        "max_epochs": HPO_MAX_EPOCHS,
+        "patience": HPO_PATIENCE,
         "device": "cpu",  # overwritten below
     }
     s = structures.get(model, {})
@@ -100,6 +102,8 @@ def finalize(model: str, best_cfg: dict) -> list:
         cfg = dict(best_cfg)
         cfg["seed"] = int(seed)
         cfg["device"] = _assign_device(model, j)
+        cfg["max_epochs"] = MAX_EPOCHS  # finals converge fully (HPO used a short budget)
+        cfg["patience"] = PATIENCE
         cfg["run_id"] = f"kt1_{model}_final_s{seed}"
         if model == CHAMPION:
             cfg["diagnostics"] = True  # out-of-grid diagnostic on MR-KAN finals
