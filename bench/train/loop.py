@@ -20,18 +20,23 @@ def fit(
     lr: float,
     max_epochs: int = 200,
     patience: int = 20,
+    sched_patience: int = 10,
     min_delta: float = 1e-5,
     clip: float = 1.0,
     device: torch.device,
 ) -> dict:
     """Train with early stopping on val MSE; restore best-val weights.
 
+    ``patience`` (early stop) and ``sched_patience`` (LR scheduler) are in epochs;
+    callers scale them with batch size so a large batch's fewer updates/epoch do
+    not tighten them (see experiments/kt1/config._recipe).
+
     Returns ``{"best_val", "epochs_to_best", "epochs_run", "state_dict"}``.
     """
     model.to(device)
     optimizer = torch.optim.Adam(model.parameters(), lr=lr)
     scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
-        optimizer, mode="min", factor=0.5, patience=10, min_lr=1e-6
+        optimizer, mode="min", factor=0.5, patience=sched_patience, min_lr=1e-6
     )
     criterion = nn.MSELoss()
 

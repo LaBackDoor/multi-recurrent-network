@@ -199,27 +199,38 @@ def write_report(results_dir: str, structures: dict, models=None) -> str:
 
 # ------------------------------- orchestration -----------------------------
 
-def main(results_dir="experiments/kt1/results", device_slots=None, models=None) -> str:
-    device_slots = device_slots or {"cuda:0": 8, "cuda:1": 8, "cpu": 16}
+def main(results_dir="experiments/kt1/results", models=None) -> str:
+    """Run KT-1 end to end. Per-model batch comes from bench/hpo/search.py; all
+    recurrent runs share one GPU pool sized for the memory-heaviest model
+    (config.GLOBAL_GPU_SLOTS) so both GPUs stay saturated and the finals overlap.
+    Completed runs are skipped on resume."""
     models = models or C.KT1_MODELS
     structures = C.resolve_structures()
+    slots = C.global_device_slots()
 
     print("Resolved tier-S structures:")
     for m in models:
-        print(f"  {m:14s} {structures.get(m, {})}")
+        cfg0 = C.build_hpo_matrix(structures, [m])[0]
+        print(f"  {m:14s} {structures.get(m, {})} batch={cfg0.get('batch')}")
+    print(f"Device pool: {slots}")
 
+    # HPO — all models in one pool.
     hpo_cfgs = C.build_hpo_matrix(structures, models)
-    print(f"\nHPO matrix: {len(hpo_cfgs)} runs. Launching...")
-    run_matrix(hpo_cfgs, results_dir, device_slots)
+    print(f"\n[HPO] {len(hpo_cfgs)} runs. Launching...")
+    run_matrix(hpo_cfgs, results_dir, slots)
 
+    # Select winners and run all 5-seed finals in one pool.
     finals_cfgs = []
     all_hpo = load_results(results_dir)
     for model in models:
         mr = [r for r in all_hpo if r["model"] == model and "hpo" in r["run_id"]]
         best = select_best(mr)
-        finals_cfgs += C.finalize(model, best["config"])
-    print(f"Finals matrix: {len(finals_cfgs)} runs. Launching...")
-    run_matrix(finals_cfgs, results_dir, device_slots)
+        bc = best["config"]
+        print(f"[select] {model}: lr={bc.get('lr'):.2e}, batch={bc.get('batch')}, "
+              f"grid={bc.get('grid_size', '-')}, val={best.get('best_val'):.4f}")
+        finals_cfgs += C.finalize(model, bc)
+    print(f"\n[FINALS] {len(finals_cfgs)} runs. Launching...")
+    run_matrix(finals_cfgs, results_dir, slots)
 
     report = write_report(results_dir, structures, models)
     out = os.path.join(os.path.dirname(results_dir.rstrip("/")) or ".", "report.md")
@@ -232,17 +243,19 @@ def main(results_dir="experiments/kt1/results", device_slots=None, models=None) 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--results-dir", default="experiments/kt1/results")
-    ap.add_argument("--gpu-slots", type=int, default=8)
-    ap.add_argument("--cpu-slots", type=int, default=16)
-    ap.add_argument("--plan", action="store_true", help="print structures + matrix sizes, don't run")
+    ap.add_argument("--models", nargs="+", default=None,
+                    help="subset of models to run (default: all KT1_MODELS)")
+    ap.add_argument("--plan", action="store_true", help="print per-model batch/slots, don't run")
     args = ap.parse_args()
+    models = args.models or C.KT1_MODELS
     if args.plan:
         s = C.resolve_structures()
-        for m in C.KT1_MODELS:
-            print(f"{m:14s} {s.get(m, {})}")
-        print(f"HPO runs: {len(C.build_hpo_matrix(s))}; finals: {len(C.KT1_MODELS)*len(C.FINALS_SEEDS)}")
+        for m in models:
+            cfgs = C.build_hpo_matrix(s, [m])
+            b = cfgs[0].get("batch")
+            r = C._recipe(m, "finals") if m in C.RECURRENT_MODELS else "(cpu)"
+            print(f"{m:14s} params={s.get(m, {}).get('params', '?')} "
+                  f"batch={b} hpo={len(cfgs)} finals={len(C.FINALS_SEEDS)} finals_recipe={r}")
+        print(f"Pool: {C.global_device_slots()}")
     else:
-        main(
-            args.results_dir,
-            {"cuda:0": args.gpu_slots, "cuda:1": args.gpu_slots, "cpu": args.cpu_slots},
-        )
+        main(args.results_dir, models)

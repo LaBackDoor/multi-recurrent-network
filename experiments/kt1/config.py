@@ -6,7 +6,7 @@ param-starved) and builds the HPO + finals run matrices with device assignment
 (recurrent -> GPUs, packed; linear -> CPU).
 """
 
-from bench.hpo.search import RECURRENT_MODELS, hpo_configs
+from bench.hpo.search import RECURRENT_BATCH, RECURRENT_MODELS, hpo_configs
 from bench.models import count_params
 from bench.models.dlinear import DLinear, NLinear, RLinear
 from bench.models.mrn_mlp_mem import build_mrkan_v1, build_mrn_mlp_mem
@@ -35,6 +35,56 @@ CHAMPION = "mrkan_v1"
 KT1_MODELS = ["dlinear", "nlinear", "rlinear", "mrn", "mrn_mlp_mem", "mrkan_v1"]
 GPUS = ["cuda:0", "cuda:1"]
 
+# Per-model GPU packing (slots per GPU), sized from the batch/throughput/memory
+# sweep so each recurrent model fills the 48 GB L40 without OOM. The memory-bound
+# champion (MR-KAN @ batch 1024, ~5.9 GB/run at grid=5) packs 7/GPU -> ~41 GB;
+# the light control packs more; large-batch mrn packs 6 -> ~31 GB.
+GPU_SLOTS = {"mrn": 6, "mrn_mlp_mem": 12, "mrkan_v1": 7}
+CPU_SLOTS = 16  # linear baselines run on CPU
+
+
+def device_slots_for(model: str) -> dict:
+    """Model-specific device pool: recurrent models pack onto both GPUs at a
+    per-model depth (memory-bound); linear baselines run on CPU."""
+    if model in RECURRENT_MODELS:
+        n = GPU_SLOTS[model]
+        return {g: n for g in GPUS}
+    return {"cpu": CPU_SLOTS}
+
+
+# Shared pool depth for the mixed recurrent+linear matrix. Sized so the worst
+# case (all slots = MR-KAN grid=5 @ batch 1024, ~5.9 GB/run) plus per-process
+# CUDA contexts stays comfortably under 48 GB: 6 x 5.9 = ~35 GB + contexts.
+GLOBAL_GPU_SLOTS = 6
+
+
+def global_device_slots() -> dict:
+    return {**{g: GLOBAL_GPU_SLOTS for g in GPUS}, "cpu": CPU_SLOTS}
+
+
+# Batch-scaled training recipe. Early-stopping and LR-scheduler patience are
+# counted in EPOCHS, but a large batch has fewer gradient updates/epoch
+# (drop_last: 56 at batch 1024, 7 at 8192), so a fixed epoch-patience is
+# effectively N-fold tighter and undertrains the model (Fable review). We scale
+# patience (both stoppers) by the updates/epoch ratio vs the validated batch-1024
+# recipe. Gate models stay at 1024 -> scale factor 1 -> untouched recipe.
+REF_UPDATES_PER_EPOCH = 57463 // 1024  # 56
+
+
+def _batch_scale(model: str) -> int:
+    upe = max(1, 57463 // RECURRENT_BATCH.get(model, 1024))
+    return max(1, round(REF_UPDATES_PER_EPOCH / upe))
+
+
+def _recipe(model: str, phase: str) -> dict:
+    """{max_epochs, patience, sched_patience} for phase in {'hpo','finals'}."""
+    sf = _batch_scale(model)
+    if phase == "hpo":
+        me, pat, cap = HPO_MAX_EPOCHS, HPO_PATIENCE, 300
+    else:
+        me, pat, cap = MAX_EPOCHS, PATIENCE, 500
+    return {"max_epochs": min(me * sf, cap), "patience": pat * sf, "sched_patience": 10 * sf}
+
 
 def resolve_structures() -> dict:
     """Param-match the tier-S models. Returns {model: {hidden,K,mlp_hidden?,params}}."""
@@ -57,12 +107,14 @@ def resolve_structures() -> dict:
 
 
 def _model_base(model: str, structures: dict) -> dict:
+    r = _recipe(model, "hpo")
     cfg = {
         "L": L,
         "H": H,
         "dataset": "etth1",
-        "max_epochs": HPO_MAX_EPOCHS,
-        "patience": HPO_PATIENCE,
+        "max_epochs": r["max_epochs"],
+        "patience": r["patience"],
+        "sched_patience": r["sched_patience"],
         "device": "cpu",  # overwritten below
     }
     s = structures.get(model, {})
@@ -98,12 +150,14 @@ def build_hpo_matrix(structures: dict, models=None) -> list:
 def finalize(model: str, best_cfg: dict) -> list:
     """Emit the 5 finals-seed run configs from a winning HPO config."""
     finals = []
+    r = _recipe(model, "finals")  # finals converge fully (HPO used a short budget)
     for j, seed in enumerate(FINALS_SEEDS):
         cfg = dict(best_cfg)
         cfg["seed"] = int(seed)
         cfg["device"] = _assign_device(model, j)
-        cfg["max_epochs"] = MAX_EPOCHS  # finals converge fully (HPO used a short budget)
-        cfg["patience"] = PATIENCE
+        cfg["max_epochs"] = r["max_epochs"]
+        cfg["patience"] = r["patience"]
+        cfg["sched_patience"] = r["sched_patience"]
         cfg["run_id"] = f"kt1_{model}_final_s{seed}"
         if model == CHAMPION:
             cfg["diagnostics"] = True  # out-of-grid diagnostic on MR-KAN finals

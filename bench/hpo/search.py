@@ -13,14 +13,35 @@ import numpy as np
 RECURRENT_MODELS = {"mrn", "mrn_mlp_mem", "mrkan_v1"}
 LINEAR_MODELS = {"dlinear", "nlinear", "rlinear"}
 
+# Fixed per-model batch (not searched), from the throughput/memory sweep
+# (scratchpad/bench_batch.py). The recurrent forward is a per-timestep
+# Python->CUDA loop, so per-update wall-time is ~batch-independent (launch-bound)
+# and per-GPU throughput is set by how many runs fit in memory.
+#   - mrn is memory-light (0.65 GB/1024-sample) and a NON-gate baseline: a large
+#     batch is probe-validated (better val, fewer updates) and fills memory, so 8192.
+#   - MR-KAN's spline activations are ~9x heavier, so it is MEMORY-BOUND: a large
+#     batch just trades packing for batch (net-neutral throughput) while cutting
+#     gradient updates/epoch. Keeping batch 1024 and PACKING more runs fills the
+#     GPU, keeps 56 updates/epoch, and stays on the validated recipe.
+#   - The same-locus MRN+MLP control is MATCHED to MR-KAN's 1024 so C2 isolates
+#     only the readout (spline vs MLP), not the batch.
+RECURRENT_BATCH = {"mrn": 8192, "mrn_mlp_mem": 1024, "mrkan_v1": 1024}
+
 
 def sample_space(model: str, trial_seed: int) -> dict:
     """Sample one hyperparameter draw for ``model`` deterministically."""
     rng = np.random.default_rng(trial_seed)
-    lr = float(10.0 ** rng.uniform(-4.0, -2.0))  # log-uniform [1e-4, 1e-2]
     if model in RECURRENT_MODELS:
-        batch = int(rng.choice([512, 1024]))
+        batch = RECURRENT_BATCH[model]
+        if batch >= 4096:
+            # Large batch needs a higher lr (~sqrt-batch scaling).
+            lr = float(10.0 ** rng.uniform(-3.0, -1.5))  # [1e-3, ~3.2e-2]
+        else:
+            # Batch 1024 = the validated recipe; keep the original lr range so
+            # the gate models (MR-KAN + control) carry no batch-extrapolation risk.
+            lr = float(10.0 ** rng.uniform(-4.0, -2.0))  # [1e-4, 1e-2]
     else:
+        lr = float(10.0 ** rng.uniform(-4.0, -2.0))  # linear: unchanged
         batch = int(rng.choice([16, 32, 64]))
     hp = {"lr": lr, "batch": batch}
     if model == "mrkan_v1":

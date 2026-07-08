@@ -107,6 +107,7 @@ def run_one(cfg: dict) -> Tuple[dict, np.ndarray]:
         lr=float(cfg["lr"]),
         max_epochs=int(cfg.get("max_epochs", 200)),
         patience=int(cfg.get("patience", 20)),
+        sched_patience=int(cfg.get("sched_patience", 10)),
         device=device,
     )
     wall = time.time() - t0
