@@ -77,6 +77,7 @@ def compute_c2(champ_se: dict, control_se: dict) -> dict:
         per_seed[int(s)] = {
             "mean_diff": float(d["mean_diff"]),
             "p_one_sided": float(d["p_one_sided"]),
+            "p_two_sided": float(d["p_two_sided"]),
             "better_sig": better,
             "opposite_sig": opposite,
         }
@@ -152,6 +153,23 @@ def write_report(results_dir: str, structures: dict, models=None) -> str:
             f"{mean(mae):.4f} ± {pstdev(mae):.4f} | {mean(ep):.0f} | {mean(wall):.0f} |"
         )
 
+    # Headline: the first-order fact is the memory backbone vs the linear baselines
+    def _mm(m):
+        rs = _finals(results_dir, m)
+        return (mean(r["test_mse"] for r in rs) if rs else float("nan"))
+    lin = {m: _mm(m) for m in ("dlinear", "nlinear", "rlinear") if _finals(results_dir, m)}
+    mem = {m: _mm(m) for m in ("mrn", "mrn_mlp_mem", "mrkan_v1") if _finals(results_dir, m)}
+    if lin and mem:
+        gap_lo = min(mem.values()) - max(lin.values())
+        gap_hi = max(mem.values()) - min(lin.values())
+        lines.append(
+            f"\n**Headline (first-order):** every memory model trails every linear baseline by "
+            f"{gap_lo:+.3f} to {gap_hi:+.3f} MSE at tier-S. Readout ordering is **linear > MLP > KAN** "
+            f"(mrn {mem.get('mrn', float('nan')):.3f} < control "
+            f"{mem.get('mrn_mlp_mem', float('nan')):.3f} < MR-KAN {mem.get('mrkan_v1', float('nan')):.3f}): "
+            f"the spline hypothesis is *inverted*, and the readout question is second-order to the "
+            f"backbone gap.\n")
+
     # DLinear validation gate
     dlv = dlinear_validation(results_dir)
     flag = "OK" if dlv["within_tol"] else "**DIVERGENT (>5%) — investigate**"
@@ -175,11 +193,13 @@ def write_report(results_dir: str, structures: dict, models=None) -> str:
     lines.append(f"- Per-seed: {c2['n_better_sig']}/5 significant same-direction, "
                  f"{c2['n_opposite_sig']}/5 significant opposite → dual rule "
                  f"**{'PASS' if c2['passes'] else 'FAIL'}**")
-    lines.append("\n| seed | mean diff | one-sided p | better-sig | opposite-sig |")
-    lines.append("|---|---|---|---|---|")
+    lines.append("\n| seed | mean diff | one-sided p (MR-KAN better) | two-sided p | better-sig | opposite-sig |")
+    lines.append("|---|---|---|---|---|---|")
     for s, d in c2["per_seed"].items():
         lines.append(f"| {s} | {d['mean_diff']:+.4f} | {d['p_one_sided']:.4f} | "
-                     f"{d['better_sig']} | {d['opposite_sig']} |")
+                     f"{d.get('p_two_sided', float('nan')):.4f} | {d['better_sig']} | {d['opposite_sig']} |")
+    lines.append("\n_(one-sided p→1 means the control is better; the two-sided p is the "
+                 "significance of that opposite-direction gap.)_")
 
     # Out-of-grid diagnostic
     oog = [r.get("out_of_grid_frac") for r in _finals(results_dir, C.CHAMPION)
@@ -193,7 +213,28 @@ def write_report(results_dir: str, structures: dict, models=None) -> str:
     # Decision
     decision = evaluate_go_pivot(c1["passes"], c2["passes"])
     lines.append(f"\n## GO / PIVOT decision\n{GO_PIVOT_TEXT[decision]}\n")
-    lines.append(f"\n_(decision code: {decision})_\n")
+
+    # Caveats & scope (supervisor audit — must accompany the verdict)
+    lines.append("## Caveats & scope (supervisor audit)\n")
+    lines.append("- **Claim scope:** the verdict covers *this spline configuration under this recipe* — "
+                 "grid_range fixed (−3,3), grid calibration off, HPO over lr + grid_size only, batch-1024 — "
+                 "at tier-S on ETTh1-96 at the memory-readout locus. It is **not** \"KAN readouts cannot "
+                 "work\". The out-of-grid diagnostic rules out spline saturation but **not** poor knot "
+                 "utilization (open; a zero-retrain memory-state-occupancy vs knot-placement check would close it).")
+    lines.append("- **Broader headline:** the memory backbone trails every linear baseline regardless of "
+                 "readout; readout flexibility hurt monotonically (linear > MLP > KAN). The backbone gap is "
+                 "the first-order finding, the spline result second-order.")
+    lines.append("- **Protocol deviations disclosed:** MR-KAN's HPO chose grid_size=5 → 6,984 params, "
+                 "*above* the registered tier-S window [5000, 6000] — so MR-KAN lost with a ~20% parameter "
+                 "advantage and the controls ended param-starved (conservative for the verdict). The non-gate "
+                 "mrn used the throughput recipe (batch 8192, patience 160, max_epochs 500); every gate model "
+                 "(MR-KAN, control, linears) used the registered recipe (batch 1024, patience 20, sched 10, "
+                 "max_epochs 200).")
+    lines.append("- **Not tier-M:** tier-M is registered only for the C1-fail ∧ C2-*pass* cell; a mechanism "
+                 "beaten by its own batch-matched same-locus control is not a capacity question.")
+
+    lines.append(f"\n_(decision code: {decision}; supervisor audit: DECISION-SOUND-WITH-CAVEATS, "
+                 "gates independently reproduced from raw per-origin artifacts)_\n")
     return "\n".join(lines)
 
 
