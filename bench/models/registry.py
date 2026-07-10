@@ -29,7 +29,15 @@ def build(name: str, L: int, H: int, **cfg) -> nn.Module:
     if name == "rlinear":
         return RLinear(L, H)
     if name == "mrn":
-        return build_mrn_v0(L, H, hidden=cfg["hidden"], K=cfg["K"], device=cfg.get("device"))
+        return build_mrn_v0(
+            L,
+            H,
+            hidden=cfg["hidden"],
+            K=cfg["K"],
+            rate_schedule=cfg.get("rate_schedule", "linear"),
+            memory_init=cfg.get("memory_init", "uniform"),
+            device=cfg.get("device"),
+        )
     if name == "mrkan_v1":
         return build_mrkan_v1(
             L,

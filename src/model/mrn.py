@@ -36,6 +36,8 @@ class MRN(nn.Module):
         hidden_bias_init_value: Optional[float] = 0.5,
         init_memory_mode: str = "random",
         init_memory_value: float = 0.5,
+        memory_rates: Optional[List[float]] = None,
+        memory_weight_init: str = "uniform",
         device: Optional[torch.device] = None,
     ):
         super().__init__()
@@ -55,6 +57,8 @@ class MRN(nn.Module):
             hidden_bias_init_value=hidden_bias_init_value,
             init_memory_mode=init_memory_mode,
             init_memory_value=init_memory_value,
+            memory_rates=memory_rates,
+            memory_weight_init=memory_weight_init,
             device=self.device,
         )
 

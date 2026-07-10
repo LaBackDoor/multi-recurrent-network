@@ -95,6 +95,8 @@ def run_one(cfg: dict) -> Tuple[dict, np.ndarray]:
         mlp_hidden=cfg.get("mlp_hidden"),
         grid_size=cfg.get("grid_size", 3),
         kernel=cfg.get("kernel", 25),
+        rate_schedule=cfg.get("rate_schedule", "linear"),
+        memory_init=cfg.get("memory_init", "uniform"),
         device=device,
     ).to(device)
     n_params = count_params(model)

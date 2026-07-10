@@ -17,7 +17,24 @@ from sample.timeseries import init_baseline_weights
 
 from bench.models import count_params  # re-export (single canonical definition)
 
-__all__ = ["DirectHRecurrent", "build_mrn_v0", "count_params"]
+__all__ = ["DirectHRecurrent", "build_mrn_v0", "count_params", "memory_ratios"]
+
+
+def memory_ratios(K: int, schedule: str = "linear", base: float = 2.0) -> Optional[List[float]]:
+    """Per-item sluggish-update ratios r_i for a K-item memory bank.
+
+    - ``"linear"`` (default): returns None so the cell uses its canonical
+      (i+1)/K ladder -- effective memory half-lives ~ {K, ...} steps.
+    - ``"geometric"``: r_i = base^-i for i=0..K-1, i.e. {1, 1/2, 1/4, ...}. The
+      slowest item reaches a half-life ~ base^(K-1) steps, so at K=8/base=2 the
+      bank spans lags 0..~88 (covering ETTh1's 24-step daily cycle), which the
+      linear ladder cannot reach without K>=36.
+    """
+    if schedule == "linear":
+        return None
+    if schedule == "geometric":
+        return [base ** (-i) for i in range(K)]
+    raise ValueError(f"schedule must be 'linear' or 'geometric', got {schedule!r}")
 
 
 class DirectHRecurrent(nn.Module):
@@ -36,6 +53,8 @@ def build_mrn_v0(
     H: int,
     hidden: List[int],
     K: int,
+    rate_schedule: str = "linear",
+    memory_init: str = "uniform",
     device: Optional[torch.device] = None,
 ) -> DirectHRecurrent:
     """MRN baseline (V0): ``nn_structure=[1, *hidden, H]`` with K memory items in
@@ -45,11 +64,19 @@ def build_mrn_v0(
     ``memory_structure = [K] * (len(hidden) + 1)`` places one K-item bank on the
     input layer and one on each hidden layer (for a single hidden layer this is
     ``[K, K]``). Built on CPU by default so downstream code can ``.to(device)``.
+
+    ``rate_schedule`` selects the sluggish-update ratio ladder ("linear"
+    canonical (i+1)/K, or "geometric" 2^-i for far longer memory reach).
+    ``memory_init`` selects the memory-projection init ("uniform" thesis 0.01,
+    or "xavier" to match the feedforward path strength). ``init_baseline_weights``
+    only touches feedforward weights, so a Xavier memory init survives it.
     """
     device = device if device is not None else torch.device("cpu")
     core = MRN(
         nn_structure=[1] + list(hidden) + [H],
         memory_structure=[K] * (len(hidden) + 1),
+        memory_rates=memory_ratios(K, rate_schedule),
+        memory_weight_init=memory_init,
         device=device,
     )
     init_baseline_weights(core)

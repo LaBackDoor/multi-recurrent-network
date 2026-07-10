@@ -80,6 +80,8 @@ class MemoryBank(nn.Module):
         weight_init_range: float = 0.01,
         init_memory_mode: str = "random",
         init_memory_value: float = 0.5,
+        custom_ratios: Optional[torch.Tensor] = None,
+        memory_weight_init: str = "uniform",
         device: Optional[torch.device] = None,
     ):
         super().__init__()
@@ -95,22 +97,45 @@ class MemoryBank(nn.Module):
                 f"init_memory_mode must be 'random' or 'constant', "
                 f"got {init_memory_mode!r}"
             )
+        if memory_weight_init not in ("uniform", "xavier"):
+            raise ValueError(
+                f"memory_weight_init must be 'uniform' or 'xavier', "
+                f"got {memory_weight_init!r}"
+            )
 
         # Learned projection weights: one (target_size, layer_size) matrix per
-        # (target layer, item) pair, initialized to small symmetric uniform.
+        # (target layer, item) pair. "uniform" = small symmetric uniform (thesis
+        # canonical, ~100x weaker than the Xavier feedforward path); "xavier" =
+        # Xavier-uniform, so the memory pathway starts as strong as the FF path
+        # (fixes the init imbalance flagged in the v2 porting audit, D2).
         self.memory_weights = nn.ModuleDict()
         for target_layer_idx, target_size in target_layer_sizes.items():
-            weights_for_layer = nn.ParameterList(
-                [
-                    nn.Parameter(
-                        _small_uniform(
-                            (target_size, layer_size), weight_init_range, self.device
-                        )
-                    )
-                    for _ in range(num_items)
-                ]
+            params = []
+            for _ in range(num_items):
+                w = _small_uniform(
+                    (target_size, layer_size), weight_init_range, self.device
+                )
+                if memory_weight_init == "xavier":
+                    nn.init.xavier_uniform_(w)
+                params.append(nn.Parameter(w))
+            self.memory_weights[str(target_layer_idx)] = nn.ParameterList(params)
+
+        # Per-item sluggish-update ratios r_i. Default is the thesis-canonical
+        # LINEAR ladder (i+1)/K; a caller may inject any schedule (e.g. a
+        # GEOMETRIC ladder 2^-i, which reaches far longer memory horizons at the
+        # same K) via custom_ratios. Stored as a buffer so it moves with .to().
+        if custom_ratios is None:
+            ratios = torch.tensor(
+                [(i + 1) / num_items for i in range(num_items)], dtype=torch.float32
             )
-            self.memory_weights[str(target_layer_idx)] = weights_for_layer
+        else:
+            if custom_ratios.shape != (num_items,):
+                raise ValueError(
+                    f"custom_ratios must have shape ({num_items},), got "
+                    f"{tuple(custom_ratios.shape)}"
+                )
+            ratios = custom_ratios.detach().to(torch.float32).clone()
+        self.register_buffer("layer_link_ratios", ratios)
 
     def init_memory(self, batch_size: int) -> torch.Tensor:
         """
@@ -168,7 +193,8 @@ class MemoryBank(nn.Module):
         self, new_activation: torch.Tensor, memory: torch.Tensor
     ) -> torch.Tensor:
         """
-        Sluggish state-space update. For item i with ratio r_i = (i+1)/K:
+        Sluggish state-space update. For item i with ratio r_i (from the
+        ``layer_link_ratios`` buffer; default (i+1)/K):
 
             new_memory[:, i, :] = r_i * new_activation + (1 - r_i) * memory[:, i, :]
 
@@ -179,11 +205,9 @@ class MemoryBank(nn.Module):
         Returns:
             new_memory:     [B, num_items, layer_size]
         """
-        parts = []
-        for i in range(self.num_items):
-            factor = (i + 1) / self.num_items
-            parts.append(factor * new_activation + (1.0 - factor) * memory[:, i, :])
-        return torch.stack(parts, dim=1)
+        ratios = self.layer_link_ratios.view(1, -1, 1).to(memory.device)  # [1, K, 1]
+        new_act_expanded = new_activation.unsqueeze(1).expand_as(memory)
+        return ratios * new_act_expanded + (1.0 - ratios) * memory
 
 
 class MRNCell(nn.Module):
@@ -202,6 +226,8 @@ class MRNCell(nn.Module):
         hidden_bias_init_value: Optional[float] = 0.5,
         init_memory_mode: str = "random",
         init_memory_value: float = 0.5,
+        memory_rates: Optional[List[float]] = None,
+        memory_weight_init: str = "uniform",
         device: Optional[torch.device] = None,
     ):
         """
@@ -238,6 +264,8 @@ class MRNCell(nn.Module):
         self.hidden_bias_init_value = hidden_bias_init_value
         self.init_memory_mode = init_memory_mode
         self.init_memory_value = init_memory_value
+        self.memory_rates = list(memory_rates) if memory_rates is not None else None
+        self.memory_weight_init = memory_weight_init
         self.device = device or default_device()
         self.memory_structure = list(memory_structure) + [0] * (
             self.num_layers - len(memory_structure)
@@ -279,6 +307,11 @@ class MRNCell(nn.Module):
             if num_memories > 0:
                 target = self._chain_target(layer_idx)
                 target_layer_sizes = {target: nn_structure[target]}
+                bank_ratios = (
+                    torch.tensor(memory_rates, dtype=torch.float32)
+                    if memory_rates is not None
+                    else None
+                )
                 self.memory_banks[str(layer_idx)] = MemoryBank(
                     num_items=num_memories,
                     layer_size=nn_structure[layer_idx],
@@ -286,6 +319,8 @@ class MRNCell(nn.Module):
                     weight_init_range=vl,
                     init_memory_mode=init_memory_mode,
                     init_memory_value=init_memory_value,
+                    custom_ratios=bank_ratios,
+                    memory_weight_init=memory_weight_init,
                     device=self.device,
                 )
 
