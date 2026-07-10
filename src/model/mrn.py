@@ -5,7 +5,7 @@ from typing import List, Optional, Tuple, Union
 import torch
 from torch import nn
 
-from src.model.cell import MRNCell, MRNState
+from src.model.cell import MRNCell, MRNState, sequence_weight_cache
 from src.model.device import default_device
 
 
@@ -104,11 +104,28 @@ class MRN(nn.Module):
         outputs_values = []
         layer_activations_list = {i: [] for i in range(self.num_layers)}
 
-        for t in range(sequence_length):
-            cell_output, cell_activations, states = self.cell(inputs[:, t], states)
-            outputs_values.append(cell_output)
-            for layer_index, activation in cell_activations.items():
-                layer_activations_list[layer_index].append(activation)
+        # The per-item weight concat is loop-invariant; build it once for the
+        # whole sequence rather than once per timestep.
+        with sequence_weight_cache(self.cell.memory_banks.values()):
+            # The layer-0 bank's memory is driven by the inputs alone, so its
+            # context for every timestep can be evaluated in one batched call
+            # before the loop instead of T calls inside it.
+            input_context = None
+            if self.cell.can_precompute_input_context():
+                # A state that omits the layer-0 bank is legal (the cell's own
+                # guards skip that bank), so fall back to the in-loop path.
+                memory_0 = {int(k): v for k, v in states.memory_banks.items()}.get(0)
+                if memory_0 is not None:
+                    input_context = self.cell.precompute_input_context(inputs, memory_0)
+
+            for t in range(sequence_length):
+                precomputed = None if input_context is None else {0: input_context[t]}
+                cell_output, cell_activations, states = self.cell(
+                    inputs[:, t], states, precomputed_context=precomputed
+                )
+                outputs_values.append(cell_output)
+                for layer_index, activation in cell_activations.items():
+                    layer_activations_list[layer_index].append(activation)
 
         outputs_values = torch.stack(outputs_values, dim=1)
         all_layer_activations = {
@@ -141,3 +158,15 @@ class MRN(nn.Module):
     def set_update_memory(self, update: bool):
         """Enable or disable memory updates during forward passes."""
         self.cell._update_memory_flag = update
+
+    def set_fused_context(self, enabled: bool) -> None:
+        """Toggle the fused memory-context path on every bank.
+
+        See MRNCell.set_fused_context."""
+        self.cell.set_fused_context(enabled)
+
+    def set_precompute_input_context(self, enabled: bool) -> None:
+        """Toggle hoisting the layer-0 bank's context out of the timestep loop.
+
+        See MRNCell.can_precompute_input_context."""
+        self.cell.set_precompute_input_context(enabled)
