@@ -7,7 +7,10 @@ plus ``<run_id>.se.npy`` (per-origin squared errors for the Diebold-Mariano
 test), so a crashed worker never leaves a partial file a resume would trust.
 
 cfg schema: {run_id, model, L, H, hidden?, K?, mlp_hidden?, grid_size?, kernel?,
-lr, batch, seed, dataset="etth1", device="cpu"|"cuda:i", max_epochs?, patience?}.
+lr, batch, seed, dataset="etth1", device="cpu"|"cuda:i", max_epochs?, patience?,
+sched_patience?, rate_schedule?, memory_init?, compile?}. ``rate_schedule``
+("linear"|"geometric") and ``memory_init`` ("uniform"|"xavier") tune the
+recurrent memory; ``compile`` (bool) torch.compiles the per-timestep cell.
 """
 
 import argparse
@@ -100,6 +103,20 @@ def run_one(cfg: dict) -> Tuple[dict, np.ndarray]:
         device=device,
     ).to(device)
     n_params = count_params(model)
+
+    # Optional torch.compile of the recurrent CELL (opt-in via cfg["compile"]).
+    # We compile the per-timestep cell, NOT the whole unrolled sequence: the cell
+    # is a small fixed graph reused L times so it compiles fast, whereas whole-
+    # sequence compile unrolls L=336 steps into one graph that is compile-time-
+    # prohibitive. mode="reduce-overhead" (CUDA graphs) cannot wrap the cell -- the
+    # sequence loop retains every step's output -- so we use the default backend.
+    # Validated equivalent to eager in test_{mrn,mrkan}_fused.py::
+    # test_compiled_*; ~2.5x for MR-KAN's b-spline context, ~1.15x for plain MRN,
+    # on top of the ~3x hand-fusion. Linear baselines have no .core.cell -> skipped.
+    if cfg.get("compile") and hasattr(model, "core") and hasattr(model.core, "cell"):
+        # Each config runs in its own subprocess (no cross-run dynamo cache to
+        # reset). torch.compile lazily compiles on the first cell call.
+        model.core.cell.forward = torch.compile(model.core.cell.forward, dynamic=False)
 
     t0 = time.time()
     fit_res = fit(

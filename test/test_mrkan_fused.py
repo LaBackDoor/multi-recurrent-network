@@ -246,6 +246,40 @@ def test_fused_with_rcu_prune_and_shrink():
     print("  [fused] SL-MR-KAN BPTT + prune + shrink under fused path: PASS")
 
 
+def test_fused_and_precompute_under_shrink_derived_fixed_ratios():
+    """After a prune, surviving items keep their ORIGINAL (non-default,
+    non-contiguous) fixed ratios -- K=3 [1/3, 2/3, 1] dropping item 1 -> [1/3, 1],
+    which a fresh K=2 bank ([0.5, 1]) would not have. The fused context and the
+    layer-0 precompute (which replays update_memory with those ratios) must still
+    match the per-item loop, i.e. the fused/precompute path reads the shrink-
+    derived ratios, not a hardcoded ladder."""
+    torch.manual_seed(0)
+    model = MRKAN([1, 8, 1], [3, 0, 0], device=torch.device("cpu"))  # input bank only
+    bank = model.cell.memory_banks["0"]
+    # Make items 0 and 1 identical so prune drops item 1 (keeps the lower index).
+    bank.memory_kans["1"][1].load_state_dict(bank.memory_kans["1"][0].state_dict())
+    pruned, stats = model.prune(threshold=0.99, reference_inputs={0: torch.rand(64, 1)})
+    assert stats.banks[(0, 1)].dropped_indices == [1]
+
+    shrunk = pruned.cell.memory_banks["0"]
+    torch.testing.assert_close(
+        shrunk.layer_link_ratios, torch.tensor([1 / 3, 1.0]), rtol=0, atol=1e-6
+    )
+
+    x = torch.randn(4, 20, 1)
+    state = pruned.cell.init_state(4)
+
+    def run(fused, precompute):
+        pruned.set_fused_context(fused)
+        pruned.set_precompute_input_context(precompute)
+        return pruned(x, states=state.clone())
+
+    ref = run(False, False)  # per-item loop, in-loop context
+    torch.testing.assert_close(run(True, False), ref, rtol=1e-5, atol=1e-6)
+    torch.testing.assert_close(run(True, True), ref, rtol=1e-5, atol=1e-6)
+    torch.testing.assert_close(run(False, True), ref, rtol=1e-5, atol=1e-6)
+
+
 def test_calibrate_grids_reaches_memory_kans_under_fused():
     """calibrate_grids collects inputs via forward hooks on each KANLinear;
     the fused path bypasses module calls, so calibration must drop to the
