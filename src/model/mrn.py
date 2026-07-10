@@ -25,6 +25,11 @@ class MRN(nn.Module):
             bias. Default 0.5, matching NumPy. Pass None for small uniform.
         init_memory_mode: "random" (thesis text) or "constant" (NumPy).
         init_memory_value: value used when init_memory_mode == "constant".
+        memory_rates: optional per-item sluggish-update ratios r_i (length K).
+            None uses the thesis-canonical linear ladder (i+1)/K; pass e.g. a
+            geometric ladder 2**-i for far longer memory horizons at the same K.
+        memory_weight_init: "uniform" (thesis 0.01) or "xavier" (memory path
+            initialized as strong as the feedforward path).
         device: target device.
     """
 

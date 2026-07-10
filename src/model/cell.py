@@ -341,6 +341,11 @@ class MRNCell(nn.Module):
                 If None, first-hidden bias also uses small uniform.
             init_memory_mode: "random" (thesis text) or "constant" (NumPy).
             init_memory_value: value used when init_memory_mode == "constant".
+            memory_rates: optional per-item ratios r_i (length K) applied to
+                every bank; None uses the linear ladder (i+1)/K, or pass a
+                geometric ladder 2**-i for far longer memory reach at the same K.
+            memory_weight_init: "uniform" (thesis 0.01) or "xavier" (memory
+                projections as strong as the feedforward path).
             device: target device.
         """
         super().__init__()

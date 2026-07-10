@@ -56,23 +56,51 @@ def test_default_ladder_is_linear_bit_exact():
         assert torch.equal(bank._ratios.view(-1), want)
 
 
+def _run(model, x, state, backward):
+    """Forward (+ optional backward); return (output, grads, final memory)."""
+    model.zero_grad(set_to_none=True)
+    out, final_state = model(x, states=state.clone(), return_state=True)
+    grads = None
+    if backward:
+        out.square().mean().backward()
+        grads = {
+            name: p.grad.detach().clone()
+            for name, p in model.named_parameters()
+            if p.grad is not None
+        }
+    memory = {k: v.detach().clone() for k, v in final_state.memory_banks.items()}
+    return out.detach().clone(), grads, memory
+
+
 @pytest.mark.parametrize("precompute", [False, True])
-def test_geometric_fused_matches_loop(precompute):
-    """Fused GEMM (+ optional input-context precompute) equals the per-item loop
-    for a geometric model, on the SAME initial memory."""
-    m = _build_geo()
+def test_geometric_fused_matches_loop_output_state_and_grads(precompute):
+    """For a GEOMETRIC model, the fused GEMM (+ optional input-context
+    precompute) must match the per-item loop in output, final memory AND
+    gradients -- BPTT through the geometric memory is the point of the fused
+    work, so equivalence must hold on the backward pass too, not just outputs."""
+    model = _build_geo()
     x = torch.randn(4, 40, 1)
-    state = m.init_state(4)
+    state = model.init_state(4)
 
-    m.set_fused_context(False)
-    m.set_precompute_input_context(False)
-    ref = m(x, states=state.clone())
+    model.set_fused_context(False)
+    model.set_precompute_input_context(False)
+    out_loop, grads_loop, mem_loop = _run(model, x, state, backward=True)
 
-    m.set_fused_context(True)
-    m.set_precompute_input_context(precompute)
-    got = m(x, states=state.clone())
+    model.set_fused_context(True)
+    model.set_precompute_input_context(precompute)
+    out_fused, grads_fused, mem_fused = _run(model, x, state, backward=True)
 
-    assert torch.allclose(ref, got, atol=1e-5, rtol=1e-4)
+    torch.testing.assert_close(out_fused, out_loop, rtol=1e-5, atol=1e-6)
+    assert mem_loop.keys() == mem_fused.keys()
+    for key in mem_loop:
+        torch.testing.assert_close(mem_fused[key], mem_loop[key], rtol=1e-5, atol=1e-6)
+    assert grads_loop.keys() == grads_fused.keys()
+    assert grads_loop, "no parameter received a gradient"
+    for name in grads_loop:
+        torch.testing.assert_close(
+            grads_fused[name], grads_loop[name], rtol=1e-4, atol=1e-6,
+            msg=lambda m, n=name: f"gradient mismatch on {n}\n{m}",
+        )
 
 
 def test_xavier_memory_init_is_stronger_than_uniform():
