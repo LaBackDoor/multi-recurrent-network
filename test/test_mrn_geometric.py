@@ -129,14 +129,49 @@ def test_custom_ratios_shape_mismatch_raises():
         )
 
 
-def test_ratio_buffers_are_not_persisted():
-    """persistent=False keeps pre-feature checkpoints strict-loadable."""
-    keys = list(_build_geo().state_dict().keys())
-    assert not any(
-        name in k
-        for k in keys
-        for name in ("layer_link_ratios", "_ratios", "_one_minus_ratios")
+def test_geometric_schedule_travels_with_checkpoint():
+    """Footgun fix: a geometric checkpoint loaded into a DEFAULT-built (linear)
+    MRN of the same shape restores the geometric schedule -- it must NOT silently
+    run linear."""
+    geo = _build_geo(seed=1)
+    torch.manual_seed(2)  # different weights, DEFAULT (linear) schedule
+    default = MRN(nn_structure=[1, 21, 96], memory_structure=[8, 8], device=CPU)
+
+    want = torch.tensor(_geom(8))
+    assert not torch.allclose(
+        default.cell.memory_banks["0"]._ratios.view(-1), want, atol=1e-6
+    ), "precondition: default build is linear, not geometric"
+
+    default.load_state_dict(geo.state_dict())
+
+    for bank in default.cell.memory_banks.values():
+        assert torch.allclose(bank._ratios.view(-1), want, atol=1e-6)
+        assert torch.allclose(bank._one_minus_ratios.view(-1), 1.0 - want, atol=1e-6)
+    # forwards identically to the source geometric model on the same init state
+    x = torch.randn(3, 30, 1)
+    state = geo.init_state(3)
+    torch.testing.assert_close(
+        default(x, states=state.clone()), geo(x, states=state.clone()),
+        rtol=1e-6, atol=1e-6,
     )
+
+
+def test_pre_feature_checkpoint_loads_strict():
+    """A checkpoint predating the ratio buffers (no ratio keys) still loads under
+    strict=True, keeping the built model's constructed schedule."""
+    sd = _build_geo().state_dict()
+    for k in list(sd):
+        if any(n in k for n in ("layer_link_ratios", "_ratios", "_one_minus_ratios")):
+            del sd[k]
+
+    torch.manual_seed(3)
+    fresh = MRN(nn_structure=[1, 21, 96], memory_structure=[8, 8], device=CPU)  # linear
+    fresh.load_state_dict(sd, strict=True)  # must not raise on the absent buffers
+
+    linear = torch.tensor([(i + 1) / 8 for i in range(8)])
+    assert torch.allclose(
+        fresh.cell.memory_banks["0"]._ratios.view(-1), linear, atol=1e-6
+    ), "constructed linear schedule must survive a pre-feature load"
 
 
 def test_memory_ratios_helper():

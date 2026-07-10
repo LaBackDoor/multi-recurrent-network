@@ -175,9 +175,8 @@ class MemoryBank(nn.Module):
         # custom_ratios, reaching far longer memory horizons at the same K. All
         # three buffers below derive from the SAME ratios list, so the fused
         # update (which reads _ratios) honours a geometric schedule exactly as
-        # the loop would. Built from float64 Python arithmetic for bit-exactness
-        # with the original per-item loop; all non-persistent (config-derived),
-        # which keeps state_dicts checkpoint-compatible.
+        # the loop would; built from float64 Python arithmetic for bit-exactness
+        # with the original per-item loop.
         if custom_ratios is None:
             ratios = [(i + 1) / num_items for i in range(num_items)] if num_items else []
         else:
@@ -187,24 +186,26 @@ class MemoryBank(nn.Module):
                     f"{tuple(custom_ratios.shape)}"
                 )
             ratios = custom_ratios.detach().to(torch.float32).tolist()
-        # Human-readable record of the per-item ratios (moves with .to()).
-        self.register_buffer(
+        # PERSISTENT so a trained schedule travels with the checkpoint: loading a
+        # geometric model's weights into any same-shape MRN restores its geometric
+        # ratios instead of silently running the built model's default linear
+        # ladder. _load_from_state_dict tolerates their absence, so pre-feature
+        # checkpoints (which predate these buffers) still load and keep the
+        # constructed defaults.
+        self.register_buffer(  # human-readable record; moves with .to()
             "layer_link_ratios",
             torch.tensor(ratios, dtype=torch.float32, device=self.device),
-            persistent=False,
         )
         # r and (1 - r) as [1, K, 1] so the sluggish update is one broadcast.
         self.register_buffer(
             "_ratios",
             torch.tensor(ratios, dtype=torch.float32, device=self.device).view(1, -1, 1),
-            persistent=False,
         )
         self.register_buffer(
             "_one_minus_ratios",
             torch.tensor(
                 [1.0 - r for r in ratios], dtype=torch.float32, device=self.device
             ).view(1, -1, 1),
-            persistent=False,
         )
 
     def _concat_weight(self, target_layer: int) -> torch.Tensor:
@@ -306,6 +307,28 @@ class MemoryBank(nn.Module):
         return (
             self._ratios * new_activation.unsqueeze(1) + self._one_minus_ratios * memory
         )
+
+    #: Ratio buffers added by the geometric-ladder feature; their absence in a
+    #: state_dict (i.e. a pre-feature checkpoint) is tolerated on load.
+    _RATIO_BUFFERS = ("layer_link_ratios", "_ratios", "_one_minus_ratios")
+
+    def _load_from_state_dict(
+        self, state_dict, prefix, local_metadata, strict,
+        missing_keys, unexpected_keys, error_msgs,
+    ):
+        super()._load_from_state_dict(
+            state_dict, prefix, local_metadata, strict,
+            missing_keys, unexpected_keys, error_msgs,
+        )
+        # Pre-feature checkpoints predate the ratio buffers; keep the constructed
+        # (config-derived) values rather than reporting them missing under
+        # strict=True. Post-feature checkpoints DO carry them, so a geometric
+        # schedule loads with the weights -- fixing the "load into a default-built
+        # MRN silently runs linear" footgun.
+        for name in self._RATIO_BUFFERS:
+            key = prefix + name
+            if key in missing_keys:
+                missing_keys.remove(key)
 
 
 class MRNCell(nn.Module):
