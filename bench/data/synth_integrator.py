@@ -1,0 +1,265 @@
+"""KT-R white-box multi-timescale-integrator generator (spec §4).
+
+A deterministic synthetic task whose target is a *nonseparable* function of K'=3
+unit-variance EMAs of random linear mixes of a white D-dim input, at hash-seeded
+**off-ladder** timescales. The slowest timescale sits in the gap between the
+affordable window (L~625) and the K=12 geometric ladder's reach (~2048), so the
+target depends on beyond-window information the mechanism can reach but a window
+model cannot -- the parameter-scaling asymmetry KT-R probes.
+
+Everything is a pure function of ``(commit_sha, instance_idx)`` (SHA-256 seed), so
+instances reproduce bit-identically across processes. The Bayes floor and the two
+finite-window floors are frozen from a long Monte-Carlo per instance; models never
+see these constants at train time. Metric is eNMSE = (MSE - sigma^2)/(Var(y) - sigma^2).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import math
+from dataclasses import dataclass, field
+from typing import List, Optional, Tuple
+
+import numpy as np
+from scipy.signal import lfilter
+
+__all__ = [
+    "InstanceSpec",
+    "ladder_pole_timescales",
+    "draw_instance",
+    "draw_copy_instance",
+    "generate_sequence",
+    "estimate_constants",
+    "eNMSE",
+]
+
+# Task defaults (spec §4).
+D_DEFAULT = 8
+K_TRUTH = 3
+K_LADDER = 12  # mechanism ladder size; sets the off-ladder poles
+L_DEFAULT = 625  # affordable window at tier-S, D=8
+TAU_RANGES = ((2.0, 16.0), (32.0, 256.0), (1250.0, 1680.0))
+OFF_POLE_OCT = 0.3  # min octave distance from any ladder pole (spec §4.2)
+MIN_RATIO = 4.0  # min ratio between consecutive truth timescales
+
+
+def ladder_pole_timescales(K: int = K_LADDER) -> List[float]:
+    """Timescales of the geometric ladder items r_i = 2^-i, i=1..K-1.
+
+    An EMA with update ratio r has retention (1-r) and timescale
+    tau = -1/ln(1-r). Item i=0 (r=1) is instantaneous (no memory), so it is not a
+    pole. Returns e.g. {1.44, 3.48, 7.49, ..., 1023.5, 2047.5} for K=12.
+    """
+    poles = []
+    for i in range(1, K):
+        r = 2.0 ** (-i)
+        poles.append(-1.0 / math.log(1.0 - r))
+    return poles
+
+
+def _seed(commit_sha: str, instance_idx: int) -> int:
+    h = hashlib.sha256(f"{commit_sha}:{instance_idx}".encode()).hexdigest()
+    return int(h, 16) % (2**32)
+
+
+def _min_octave_to_pole(tau: float, poles: List[float]) -> float:
+    return min(abs(math.log2(tau) - math.log2(p)) for p in poles)
+
+
+def _draw_taus(
+    rng: np.random.Generator,
+    ranges: Tuple[Tuple[float, float], ...],
+    poles: List[float],
+    off_pole_oct: float,
+    min_ratio: float,
+    max_tries: int = 100000,
+) -> List[float]:
+    """Log-uniform draw per range, resampled until (a) consecutive ratios >= min_ratio
+    and (b) every tau is >= off_pole_oct octaves from the nearest ladder pole."""
+    for _ in range(max_tries):
+        taus = [float(np.exp(rng.uniform(math.log(lo), math.log(hi)))) for lo, hi in ranges]
+        if any(taus[j + 1] / taus[j] < min_ratio for j in range(len(taus) - 1)):
+            continue
+        if any(_min_octave_to_pole(t, poles) < off_pole_oct for t in taus):
+            continue
+        return taus
+    raise RuntimeError("could not satisfy tau constraints; widen the ranges")
+
+
+@dataclass
+class InstanceSpec:
+    """A frozen KT-R task instance. All fields are deterministic in (sha, idx)."""
+
+    commit_sha: str
+    instance_idx: int
+    D: int
+    taus: List[float]
+    alphas: List[float]
+    norms: List[float]  # unit-variance scale sqrt((1-a)/(1+a)) per truth EMA
+    mix: np.ndarray  # [K_truth, D] unit-row random projection
+    L: int
+    kind: str = "integrator"  # or "copy"
+    lag: int = 0  # copy task only
+    # Filled by estimate_constants():
+    var_f: float = float("nan")
+    sigma: float = float("nan")
+    var_y: float = float("nan")
+    floor_window_optimal: float = float("nan")
+    floor_window_linear: float = float("nan")
+    mc: dict = field(default_factory=dict)  # MC diagnostics / CIs
+
+    def bayes_nmse(self) -> float:
+        return self.sigma**2 / self.var_y
+
+
+def _emas(X: np.ndarray, spec: InstanceSpec) -> np.ndarray:
+    """Full-history unit-variance EMAs u_j: returns [n, K_truth]."""
+    n = X.shape[0]
+    U = np.empty((n, len(spec.taus)), dtype=np.float64)
+    for j, (a, norm) in enumerate(zip(spec.alphas, spec.norms)):
+        s = X @ spec.mix[j]  # [n], unit-variance white driver
+        u_raw = lfilter([1.0 - a], [1.0, -a], s)
+        U[:, j] = u_raw / norm
+    return U
+
+
+def _target_f(U: np.ndarray) -> np.ndarray:
+    """Noiseless target f(u) = u1*u3 + tanh(2*u2)  (nonseparable; spec §4.1)."""
+    return U[:, 0] * U[:, 2] + np.tanh(2.0 * U[:, 1])
+
+
+def draw_instance(
+    commit_sha: str,
+    instance_idx: int,
+    *,
+    D: int = D_DEFAULT,
+    ranges: Tuple[Tuple[float, float], ...] = TAU_RANGES,
+    K_ladder: int = K_LADDER,
+    L: int = L_DEFAULT,
+    estimate: bool = True,
+    mc_steps: int = 10_000_000,
+) -> InstanceSpec:
+    """Draw a deterministic integrator instance; optionally freeze its constants."""
+    rng = np.random.default_rng(_seed(commit_sha, instance_idx))
+    poles = ladder_pole_timescales(K_ladder)
+    taus = _draw_taus(rng, ranges, poles, OFF_POLE_OCT, MIN_RATIO)
+    alphas = [math.exp(-1.0 / t) for t in taus]
+    norms = [math.sqrt((1.0 - a) / (1.0 + a)) for a in alphas]
+    mix = rng.standard_normal((K_TRUTH, D))
+    mix /= np.linalg.norm(mix, axis=1, keepdims=True)  # unit rows -> unit drivers
+    spec = InstanceSpec(
+        commit_sha=commit_sha, instance_idx=instance_idx, D=D,
+        taus=taus, alphas=alphas, norms=norms, mix=mix, L=L,
+    )
+    if estimate:
+        estimate_constants(spec, mc_steps=mc_steps, seed=_seed(commit_sha, 10_000 + instance_idx))
+    return spec
+
+
+def draw_copy_instance(
+    commit_sha: str, instance_idx: int, *, lag: int = 64, D: int = 1
+) -> InstanceSpec:
+    """Copy control (spec §4.5): D=1, y_t = x_{t-lag}, deterministic. eNMSE = MSE/Var(y).
+
+    Pre-registered as a predicted LOSS for MR-KAN vs GRU (copy is a non-fading-memory
+    functional, outside the EMA bank's span)."""
+    spec = InstanceSpec(
+        commit_sha=commit_sha, instance_idx=instance_idx, D=D,
+        taus=[], alphas=[], norms=[], mix=np.zeros((0, D)), L=0,
+        kind="copy", lag=lag,
+    )
+    spec.sigma = 0.0
+    spec.var_f = 1.0  # Var(x_{t-lag}) = 1
+    spec.var_y = 1.0
+    spec.floor_window_optimal = 0.0  # a window model with L>=lag copies exactly
+    spec.floor_window_linear = 0.0
+    return spec
+
+
+def generate_sequence(
+    spec: InstanceSpec, n_steps: int, seed: int
+) -> Tuple[np.ndarray, np.ndarray]:
+    """Return (X:[n_steps, D], y:[n_steps]) for this instance and seed."""
+    rng = np.random.default_rng(seed)
+    X = rng.standard_normal((n_steps, spec.D))
+    if spec.kind == "copy":
+        y = np.zeros(n_steps, dtype=np.float64)
+        y[spec.lag:] = X[:-spec.lag, 0] if spec.lag > 0 else X[:, 0]
+        return X.astype(np.float64), y
+    U = _emas(X, spec)
+    f = _target_f(U)
+    y = f + spec.sigma * rng.standard_normal(n_steps)
+    return X.astype(np.float64), y
+
+
+def _truncated_emas(X: np.ndarray, spec: InstanceSpec) -> np.ndarray:
+    """Length-L window-truncated unit-variance EMAs (best realizable window features).
+
+    For an EMA u_raw_t = (1-a) sum_{k>=0} a^k s_{t-k}, the length-L truncation is
+    u_raw_t - a^L * u_raw_{t-L}. This is what a window model of x_{t-L+1:t} can form.
+    """
+    n = X.shape[0]
+    U = np.empty((n, len(spec.taus)), dtype=np.float64)
+    L = spec.L
+    for j, (a, norm) in enumerate(zip(spec.alphas, spec.norms)):
+        s = X @ spec.mix[j]
+        u_raw = lfilter([1.0 - a], [1.0, -a], s)
+        trunc = u_raw.copy()
+        trunc[L:] = u_raw[L:] - (a**L) * u_raw[:-L]
+        U[:, j] = trunc / norm
+    return U
+
+
+def estimate_constants(
+    spec: InstanceSpec,
+    *,
+    mc_steps: int = 10_000_000,
+    burn: int = 8192,
+    seed: int = 0,
+) -> InstanceSpec:
+    """Freeze Var(f), sigma (Bayes-NMSE=0.10), Var(y), and the two finite-window floors.
+
+    - Bayes-NMSE = sigma^2/Var(y) = 0.10  =>  sigma^2 = Var(f)/9.
+    - Window-OPTIMAL floor: eNMSE of the best realizable window predictor
+      yhat = uhat1*uhat3 + tanh(2*uhat2) using length-L truncated EMAs.
+    - Window-LINEAR floor: eNMSE of the best linear predictor of f from the
+      flattened D*L window (captures 0% of the odd cross-term u1*u3).
+    Both floors = Var(f - yhat)/Var(f) (noise cancels; spec §4.4).
+    """
+    rng = np.random.default_rng(seed)
+    X = rng.standard_normal((int(mc_steps) + burn, spec.D))
+    U = _emas(X, spec)[burn:]
+    Uhat = _truncated_emas(X, spec)[burn:]
+    f = _target_f(U)
+    var_f = float(np.var(f))
+    spec.var_f = var_f
+    spec.sigma = math.sqrt(var_f / 9.0)
+    spec.var_y = var_f + spec.sigma**2
+
+    # Window-optimal floor (truncated EMAs through the true f).
+    yhat_opt = Uhat[:, 0] * Uhat[:, 2] + np.tanh(2.0 * Uhat[:, 1])
+    spec.floor_window_optimal = float(np.var(f - yhat_opt) / var_f)
+
+    # Window-linear floor: the best linear predictor of f from the length-L window
+    # equals a regression on the truncated EMAs -- for jointly-Gaussian x,
+    # Cov(x_tau, u1*u3) = 0 exactly (odd Gaussian moment), so the cross-term is
+    # linearly unpredictable; and by Stein Cov(x_tau, tanh(2 u2)) is proportional to
+    # the truncated-u2 EMA weights, so tanh projects only onto uhat2. Reuse the big
+    # MC so the slow-EMA covariance converges (a short sample gives ~0 effective
+    # slow samples -> spurious low floor); 3 features + mc_steps rows -> no overfit.
+    Phi = np.hstack([Uhat, np.ones((Uhat.shape[0], 1))])
+    w, *_ = np.linalg.lstsq(Phi, f, rcond=None)
+    spec.floor_window_linear = float(np.var(f - Phi @ w) / var_f)
+
+    spec.mc = {
+        "mc_steps": int(mc_steps),
+        "var_u": [float(np.var(U[:, j])) for j in range(U.shape[1])],  # ~1.0 check
+        "bayes_nmse": spec.bayes_nmse(),
+    }
+    return spec
+
+
+def eNMSE(mse: float, spec: InstanceSpec) -> float:
+    """Excess normalized MSE: (MSE - sigma^2)/(Var(y) - sigma^2). 0=Bayes, 1=mean."""
+    denom = spec.var_y - spec.sigma**2
+    return (mse - spec.sigma**2) / denom
