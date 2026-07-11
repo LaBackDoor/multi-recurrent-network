@@ -104,6 +104,47 @@ def test_copy_instance_and_enmse_endpoints():
     assert eNMSE(s.var_y, s) == pytest.approx(1.0, abs=1e-9)
 
 
+def test_linear_floor_equals_u2_only_projection():
+    """The 3-EMA linear floor must equal the u2-only projection (Fable Q1): the
+    cross-term is linearly unpredictable and tanh projects only onto uhat2, so
+    uhat1/uhat3 carry ~0 linear signal. This justifies not doing a 5000-lag fit."""
+    from bench.data.synth_integrator import _emas, _truncated_emas
+    s = draw_instance(SHA, 0, estimate=False)
+    rng = np.random.default_rng(123)
+    burn = 8192
+    n = 1_200_000
+    X = rng.standard_normal((n + burn, s.D))
+    U = _emas(X, s)[burn:]
+    Uhat = _truncated_emas(X, s)[burn:]
+    f = U[:, 0] * U[:, 2] + np.tanh(2 * U[:, 1])
+    var_f = float(np.var(f))
+    Phi3 = np.hstack([Uhat, np.ones((len(f), 1))])
+    w3, *_ = np.linalg.lstsq(Phi3, f, rcond=None)
+    floor3 = np.var(f - Phi3 @ w3) / var_f
+    Phi2 = np.column_stack([Uhat[:, 1], np.ones(len(f))])
+    w2, *_ = np.linalg.lstsq(Phi2, f, rcond=None)
+    floor2 = np.var(f - Phi2 @ w2) / var_f
+    # floors agree up to finite-MC overfit of the slow uhat3 (population gap = 0);
+    # the load-bearing invariant is that uhat1/uhat3 carry ~0 linear loading.
+    assert abs(floor3 - floor2) < 0.02, "3-EMA floor deviates from u2-only projection"
+    assert abs(w3[0]) < 0.1 and abs(w3[2]) < 0.1, "uhat1/uhat3 carry spurious signal"
+
+
+def test_tail_guard_fires_when_fast_tails_non_negligible():
+    """Window-optimal floor is E[f|window] only if tau_1,tau_2 << L; guard must fire
+    if a tau-range edit breaks that (Fable Q2)."""
+    from bench.data.synth_integrator import InstanceSpec, estimate_constants
+    taus = [1000.0, 1100.0, 1300.0]  # tau_1 ~ L -> tail not negligible
+    alphas = [math.exp(-1.0 / t) for t in taus]
+    norms = [math.sqrt((1 - a) / (1 + a)) for a in alphas]
+    spec = InstanceSpec(
+        commit_sha="x", instance_idx=0, D=8, taus=taus, alphas=alphas, norms=norms,
+        mix=np.eye(3, 8), L=625,
+    )
+    with pytest.raises(AssertionError, match="tail"):
+        estimate_constants(spec, mc_steps=50_000)
+
+
 def test_generate_sequence_shapes_and_reproducible():
     s = draw_instance(SHA, 0, estimate=True, mc_steps=150_000)
     X1, y1 = generate_sequence(s, 5000, seed=7)

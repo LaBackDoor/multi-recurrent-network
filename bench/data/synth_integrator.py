@@ -236,7 +236,15 @@ def estimate_constants(
     spec.sigma = math.sqrt(var_f / 9.0)
     spec.var_y = var_f + spec.sigma**2
 
-    # Window-optimal floor (truncated EMAs through the true f).
+    # Window-optimal floor (truncated EMAs through the true f). This equals the true
+    # E[f|window] eNMSE only because tau_1, tau_2 << L, so uhat1~u1, uhat2~u2 exactly
+    # and the sole unpredictable term is u1*tail3. Guard it: if a TAU_RANGES edit made
+    # the fast/mid tails non-negligible, yhat_opt would silently become a loose upper
+    # bound instead of the Bayes finite-window predictor (Fable review Q2).
+    assert spec.alphas[0] ** (2 * spec.L) < 1e-3 and spec.alphas[1] ** (2 * spec.L) < 1e-3, (
+        "tau_1/tau_2 tails non-negligible vs L: window-optimal floor is a loose upper "
+        "bound, not E[f|window]; shrink tau_1/tau_2 or raise L"
+    )
     yhat_opt = Uhat[:, 0] * Uhat[:, 2] + np.tanh(2.0 * Uhat[:, 1])
     spec.floor_window_optimal = float(np.var(f - yhat_opt) / var_f)
 
@@ -251,12 +259,22 @@ def estimate_constants(
     w, *_ = np.linalg.lstsq(Phi, f, rcond=None)
     spec.floor_window_linear = float(np.var(f - Phi @ w) / var_f)
 
+    # Block-jackknife SE for the floors (the competence bar = floor_opt - 0.04 rides
+    # on floor_opt, so its MC error must be << the 0.04 margin -- freeze at 1e7).
     spec.mc = {
         "mc_steps": int(mc_steps),
         "var_u": [float(np.var(U[:, j])) for j in range(U.shape[1])],  # ~1.0 check
         "bayes_nmse": spec.bayes_nmse(),
+        "floor_opt_se": _block_se(f - yhat_opt, var_f),
+        "floor_lin_se": _block_se(f - (Phi @ w), var_f),
     }
     return spec
+
+
+def _block_se(resid: np.ndarray, var_f: float, n_blocks: int = 20) -> float:
+    """SE of the Var(resid)/var_f floor statistic via block jackknife."""
+    vals = [np.var(b) / var_f for b in np.array_split(resid, n_blocks)]
+    return float(np.std(vals) / math.sqrt(n_blocks))
 
 
 def eNMSE(mse: float, spec: InstanceSpec) -> float:
