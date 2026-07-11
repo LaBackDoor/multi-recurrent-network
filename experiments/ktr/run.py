@@ -18,12 +18,15 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 from typing import Dict, List
 
 import numpy as np
 
-from bench.data.synth_integrator import draw_copy_instance, load_instance, save_instance
+from bench.data.synth_integrator import (
+    TAU_RANGES, draw_copy_instance, draw_instance, load_instance, save_instance,
+)
 from bench.orchestrate import run_matrix
 from experiments.ktr.config import (
     GATE_K_MODELS, GATE_M_MODELS, N_INSTANCES, PREREG_TAG, SEEDS, SELECT_SEED,
@@ -58,6 +61,28 @@ COPY_REGIME = dict(
     train_len=300_000, n_streams=48, max_epochs=50, patience=10, lr=0.01,
 )
 COPY_MODELS = ["mrkan_geom", "mrn_geom", "gru"]
+
+# Coverage / mis-specification sweep (spec §4.2.3, non-gating): eNMSE vs
+# rho = tau_max / ladder_reach (reach = 2^(K-1) ~ 2048). tau3 = 2^(exp+0.5) are
+# inter-pole midpoints (>=0.4 octave off every ladder pole -> pass the off-pole guard).
+# exps 9..12 -> rho ~ {0.35, 0.71, 1.41, 2.83}: two within reach, two beyond. Theory
+# predicts mechanism degradation as tau3 outruns the ladder (a design that predicts
+# both signs). Champion (mrn_geom) vs window-linear floor vs chrono-GRU.
+COVERAGE_EXPS = [9, 10, 11, 12]
+COVERAGE_MODELS = ["mrn_geom", "window_linear", "gru"]
+LADDER_REACH = 2.0 ** 11  # 2^(K-1), K=12
+
+
+def _coverage_regime(tau3: float) -> dict:
+    """Burn-in / stream length scale with tau3 so the slow EMA warms within a stream."""
+    warm = max(8_000, int(6 * tau3))
+    n_streams, stream = 32, max(15_000, int(6 * tau3))
+    return dict(
+        segment=256, n_streams=n_streams, train_len=n_streams * stream,
+        n_val_seq=6, val_len=warm + 4_000, val_burn_in=max(4_000, int(3 * tau3)),
+        n_test_seq=64, test_len=warm + 8_000, burn_in=warm,
+        max_epochs=40, patience=10, lr=0.01, batch=512,
+    )
 
 
 def _assign_devices(configs: List[dict], devices: List[str]) -> None:
@@ -199,6 +224,49 @@ def _copy_summary(results_dir: str) -> str:
     return f"eNMSE {parts} -> {verdict}"
 
 
+def stage_coverage(out: str, devices: List[str], slots: int) -> None:
+    """Sweep tau3 across/beyond the ladder reach; map eNMSE vs rho (non-gating)."""
+    inst_dir = os.path.join(out, "instances")
+    os.makedirs(inst_dir, exist_ok=True)
+    wS = tier_S_widths()
+    cfgs = []
+    for e in COVERAGE_EXPS:
+        tau3 = 2.0 ** (e + 0.5)
+        cpath = os.path.join(inst_dir, f"cov_e{e}.npz")
+        if not os.path.exists(cpath):
+            ranges = (TAU_RANGES[0], TAU_RANGES[1], (tau3 * 2 ** -0.02, tau3 * 2 ** 0.02))
+            spec = draw_instance(PREREG_TAG, 100 + e, ranges=ranges, estimate=True, mc_steps=2_000_000)
+            save_instance(spec, cpath)
+        reg = _coverage_regime(tau3)
+        for model in COVERAGE_MODELS:
+            cfg = dict(reg)
+            cfg.update(wS.get(model, {}))
+            cfg.update(run_id=f"cov_e{e}_{model}", model=model, instance_idx=100 + e,
+                       seed=0, spec_path=cpath, tier="cov")
+            cfgs.append(cfg)
+    _assign_devices(cfgs, devices)
+    print(f"[coverage] {len(cfgs)} runs: rho={[round(2**(e+0.5)/LADDER_REACH,2) for e in COVERAGE_EXPS]}")
+    run_matrix(cfgs, os.path.join(out, "results"), {d: slots for d in devices},
+               log_path=os.path.join(out, "orchestrate.log"),
+               runner_module="bench.ktr_run", done_key="mean_enmse")
+
+
+def _coverage_summary(results_dir: str) -> str:
+    """Format the coverage curve: per-rho eNMSE for each model."""
+    rows = []
+    for e in COVERAGE_EXPS:
+        rho = 2.0 ** (e + 0.5) / LADDER_REACH
+        cells = []
+        for model in COVERAGE_MODELS:
+            p = os.path.join(results_dir, f"cov_e{e}_{model}.json")
+            if os.path.exists(p):
+                with open(p) as f:
+                    cells.append(f"{model}={json.load(f)['mean_enmse']:.3f}")
+        if cells:
+            rows.append(f"rho={rho:.2f} (tau3={2**(e+0.5):.0f}): " + ", ".join(cells))
+    return "not run" if not rows else "; ".join(rows)
+
+
 def _load_tier(results_dir: str, tier: str):
     """Load {run_id -> (res, per_seq)} for one tier (report expects this shape)."""
     out = {}
@@ -223,7 +291,8 @@ def stage_report(out: str, spec_paths: List[str]) -> str:
     tierS = _load_tier(results_dir, "S")
     tierM = _load_tier(results_dir, "M")
     md = render_report(tierS, tierM, list(range(N_INSTANCES)), floors,
-                       copy_control=_copy_summary(results_dir))
+                       copy_control=_copy_summary(results_dir),
+                       coverage=_coverage_summary(results_dir))
     path = os.path.join(out, "report.md")
     with open(path, "w") as f:
         f.write(md)
@@ -235,7 +304,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="Run the KT-R experiment matrix.")
     ap.add_argument("--out", default="experiments/ktr/_run")
     ap.add_argument("--stage", default="all",
-                    choices=["all", "freeze", "hpo", "finals", "copy", "report"])
+                    choices=["all", "freeze", "hpo", "finals", "copy", "coverage", "report"])
     ap.add_argument("--devices", default="cuda:0,cuda:1")
     ap.add_argument("--slots", type=int, default=4, help="concurrent runs per device")
     ap.add_argument("--mc-steps", type=int, default=10_000_000)
@@ -255,6 +324,8 @@ def main() -> None:
             stage_finals(args.out, spec_paths, sel, devices, args.slots)
     if args.stage in ("all", "copy"):
         stage_copy(args.out, devices, args.slots)
+    if args.stage in ("all", "coverage"):
+        stage_coverage(args.out, devices, args.slots)
     if args.stage in ("all", "report"):
         stage_report(args.out, spec_paths)
 
