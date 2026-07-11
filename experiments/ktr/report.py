@@ -49,11 +49,40 @@ def _seed_avg(byseed):
     return m, float(np.mean(vals)), float(m.mean())
 
 
+def _ci95(per_seq):
+    """95% CI half-width of the mean eNMSE across the independent sequences."""
+    n = len(per_seq)
+    return float(1.96 * per_seq.std() / np.sqrt(n)) if n > 1 else float("nan")
+
+
+def _model_stats(results):
+    """Per-model cost/training aggregates across all its runs (for the §12 cost table +
+    the undertraining diagnosis: epochs_to_best << epochs_run means converged; ~equal and
+    near max_epochs means still-descending = undertrained)."""
+    acc = defaultdict(lambda: {"params": None, "wall": [], "e_best": [], "e_run": []})
+    for res, _ in results.values():
+        a = acc[res["model"]]
+        a["params"] = res.get("n_params")
+        for k, rk in (("wall", "wall_clock_s"), ("e_best", "epochs_to_best"), ("e_run", "epochs_run")):
+            if res.get(rk) is not None:
+                a[k].append(res[rk])
+    out = {}
+    for m, a in acc.items():
+        out[m] = {
+            "params": a["params"],
+            "wall": float(np.mean(a["wall"])) if a["wall"] else float("nan"),
+            "e_best": float(np.mean(a["e_best"])) if a["e_best"] else None,
+            "e_run": float(np.mean(a["e_run"])) if a["e_run"] else None,
+        }
+    return out
+
+
 def evaluate_gate_M(results, instances, floors, *, margin=0.05, comp_margin=0.04):
     """Per-instance Gate M + aggregate. floors: {instance -> floor_window_optimal}."""
     grouped = _group(results)
     per_instance = []
-    table = {}  # (model, instance) -> mean eNMSE
+    table = {}      # (model, instance) -> mean eNMSE
+    table_ci = {}   # (model, instance) -> 95% CI half-width
     for inst in instances:
         perseq, val = {}, {}
         for model in CLAIMANTS + GATE_BASELINES + STRUCTURAL:
@@ -61,6 +90,7 @@ def evaluate_gate_M(results, instances, floors, *, margin=0.05, comp_margin=0.04
                 m, v, e = _seed_avg(grouped[(model, inst)])
                 perseq[model], val[model] = m, v
                 table[(model, inst)] = e
+                table_ci[(model, inst)] = _ci95(m)
         if not perseq:
             continue  # instance not run yet (empty) -> skip, don't fabricate a verdict
         # Refuse to gate on incomplete data: an instance with ANY results must have ALL
@@ -79,7 +109,7 @@ def evaluate_gate_M(results, instances, floors, *, margin=0.05, comp_margin=0.04
                              margin=margin, comp_margin=comp_margin)
         gm.update(instance=inst, champion=champ)
         per_instance.append(gm)
-    return per_instance, aggregate_gate(per_instance), table
+    return per_instance, aggregate_gate(per_instance), table, table_ci
 
 
 def evaluate_gate_K(results, instances, *, margin=0.05):
@@ -111,15 +141,25 @@ def go_pivot(gate_M_agg: dict, gate_K_agg: dict, floor_cleared_by_window: bool) 
 def render_report(tierS, tierK, instances, floors, *, floors_lin=None,
                   copy_control=None, coverage=None) -> str:
     """Assemble the markdown GO/PIVOT report."""
-    per_M, agg_M, table = evaluate_gate_M(tierS, instances, floors)
+    per_M, agg_M, table, table_ci = evaluate_gate_M(tierS, instances, floors)
     per_K, agg_K = evaluate_gate_K(tierK, instances)
-    lines = ["# KT-R Report", "", "## Per-instance eNMSE (seed-averaged; lower is better)", ""]
+
+    def _cell(model, i):
+        if (model, i) not in table:
+            return "—"
+        return f"{table[(model, i)]:.3f}±{table_ci.get((model, i), float('nan')):.3f}"
+
+    lines = ["# KT-R Report", "",
+             "## Per-instance eNMSE (seed-averaged, ±95% CI across 256 sequences; lower is better)", ""]
     header = "| model | " + " | ".join(f"inst {i}" for i in instances) + " |"
     lines += [header, "|" + "---|" * (len(instances) + 1)]
     for model in CLAIMANTS + GATE_BASELINES + STRUCTURAL:
-        row = [model] + [f"{table.get((model, i), float('nan')):.3f}" for i in instances]
+        row = [model] + [_cell(model, i) for i in instances]
         lines.append("| " + " | ".join(row) + " |")
-    lines += ["| **floor_opt** | " + " | ".join(f"{floors[i]:.3f}" for i in instances) + " |", ""]
+    lines += ["| **floor_opt** | " + " | ".join(f"{floors[i]:.3f}" for i in instances) + " |"]
+    if floors_lin:
+        lines.append("| **floor_lin** | " + " | ".join(f"{floors_lin.get(i, float('nan')):.3f}" for i in instances) + " |")
+    lines.append("")
     lines.append("## Gate M (kill gate, tier-S)")
     for gm in per_M:
         lines.append(f"- inst {gm['instance']}: champion **{gm['champion']}** eNMSE={gm['champ_enmse']:.3f} "
@@ -148,6 +188,21 @@ def render_report(tierS, tierK, instances, floors, *, floors_lin=None,
             ok = abs(tc - floors[i]) <= 0.08
             parts.append(f"tcn={tc:.3f} vs floor_opt={floors[i]:.3f} {'OK' if ok else 'CHECK'}")
         lines.append(f"- inst {i}: " + ("; ".join(parts) if parts else "n/a"))
+
+    # Cost & training-budget table (§12) + the undertraining diagnosis (Fable C1): for the
+    # gate to be fair, baselines must not be pinned to max_epochs while the mechanism stops
+    # early. epochs_to_best ~ epochs_run near the cap => still descending (undertrained).
+    stats = _model_stats(tierS)
+    if stats:
+        lines += ["", "## Model cost & training budget",
+                  "| model | params | mean wall (s) | epochs to-best / run |",
+                  "|---|---|---|---|"]
+        for model in CLAIMANTS + GATE_BASELINES + STRUCTURAL:
+            if model not in stats:
+                continue
+            s = stats[model]
+            ep = "—" if s["e_best"] is None else f"{s['e_best']:.0f} / {s['e_run']:.0f}"
+            lines.append(f"| {model} | {s['params']} | {s['wall']:.0f} | {ep} |")
     if copy_control is not None:
         lines += ["", "## Copy control (predicted MR-KAN loss)", f"- {copy_control}"]
     if coverage is not None:
@@ -165,4 +220,22 @@ def render_report(tierS, tierK, instances, floors, *, floors_lin=None,
     floor_cleared_by_window = cleared >= (len(instances) + 1) // 2
     lines += ["", "## Decision (pre-registered GO/PIVOT)",
               go_pivot(agg_M, agg_K, floor_cleared_by_window=floor_cleared_by_window)]
+    lines += [
+        "", "## Pre-registration deviations (disclosed)",
+        "- **HPO:** focused lr-only 3-point grid on instance 0 / select-seed (not the "
+        "spec's 24-trial random search per model per instance). Symmetric across models; "
+        "architectures are fixed (widths param-matched, K=12 geometric), so lr is the "
+        "dominant free knob. Short 30-epoch ranking budget; finals train to convergence.",
+        "- **Data layout:** train is a separate long sequence with independent val/test "
+        "batches (vs the spec's single 70/10/20 chronological split) — stronger independence.",
+        "- **Test burn-in** 8000 = 3.9× the slowest ladder item (~98% warmed), meeting the "
+        "spec's >98% intent, short of its ≥5×≈10k rule of thumb.",
+        "- **Instance seeding** uses the pre-registration tag string (`kt-r-prereg-v1`), not "
+        "the commit SHA; the tag is committed so the anti-cherry-pick guarantee is auditable.",
+        "- **MR-KAN tier-S** sits at h5 (~5823p, +16% over tier-S) — the architectural floor "
+        "for grid=3; the fair spline test is Gate K at tier-M. **TCN/esn_500** are non-gating "
+        "context runs, cap-exempt.",
+        "- **Erratum v1.3:** the linear-MRN-ordering manipulation check was withdrawn as a "
+        "validity gate (MRN's hidden layer is nonlinear); it is a reported observation here.",
+    ]
     return "\n".join(lines)

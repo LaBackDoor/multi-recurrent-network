@@ -38,7 +38,8 @@ def test_gate_M_pass_and_report(tmp_path):
     d = str(tmp_path)
     _populate(d, champ_mean=0.18, base_mean=0.30, rng=np.random.default_rng(0))
     results = load_results(d)
-    per, agg, table = evaluate_gate_M(results, INSTANCES, FLOORS)
+    per, agg, table, table_ci = evaluate_gate_M(results, INSTANCES, FLOORS)
+    assert all(table_ci[(m, 0)] >= 0 for m in ("mrn_geom", "gru"))  # CI half-widths present
     assert all(p["champion"] == "mrn_geom" for p in per)
     assert all(p["competence_ok"] and p["passed"] for p in per)
     assert agg["passed"] and agg["n_won"] == 3
@@ -52,7 +53,7 @@ def test_gate_M_competence_fail_when_champion_above_floor(tmp_path):
     # champion beats baselines but sits ABOVE the window-optimal floor -> hollow win
     _populate(d, champ_mean=0.24, base_mean=0.34, rng=np.random.default_rng(1))
     results = load_results(d)
-    per, agg, _ = evaluate_gate_M(results, INSTANCES, FLOORS)
+    per, agg, _, _ = evaluate_gate_M(results, INSTANCES, FLOORS)
     assert all(not p["competence_ok"] for p in per) and not agg["passed"]
 
 
