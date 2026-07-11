@@ -37,6 +37,7 @@ DONE_KEY = "qlike"
 # converge fully; HPO uses a short ranking budget (KT-1 pattern).
 REGIME = dict(segment=256, max_epochs=150, patience=20, burn_in=250, roll_window=1008)
 HPO_REGIME = dict(segment=256, max_epochs=60, patience=12, burn_in=250)
+DEFAULT_LR = 0.01  # fallback if HPO selects no lr for a model (mid LR_GRID)
 REPORT_PATH = "experiments/rv/report.md"
 ADMISSION = "experiments/rv/admission.json"
 
@@ -87,6 +88,8 @@ def _hpo_configs(assets: List[str], widths: Dict[str, dict], models: List[str]) 
 def _select_lr(results_dir: str, models: List[str]) -> Dict[str, float]:
     """Per model, the lr with the lowest mean **val** QLIKE across the HPO assets."""
     acc: Dict[tuple, list] = {}
+    if not os.path.isdir(results_dir):
+        return {}
     for name in os.listdir(results_dir):
         if not (name.startswith("hpo_") and name.endswith(".json")):
             continue
@@ -105,10 +108,13 @@ def _select_lr(results_dir: str, models: List[str]) -> Dict[str, float]:
 
 
 def _inject_lr(widths: Dict[str, dict], sel: Dict[str, float]) -> Dict[str, dict]:
+    """Attach the HPO-selected lr to each recurrent model; any model without a
+    selected lr (e.g. all its HPO trials failed) falls back to ``DEFAULT_LR`` so
+    ``run_rv`` always has the required ``cfg['lr']`` (ESN is ridge -> no lr)."""
     w = {m: dict(cfg) for m, cfg in widths.items()}
-    for m, lr in sel.items():
+    for m in MECHANISMS + GATE_BASELINES:
         if m in w:
-            w[m]["lr"] = lr
+            w[m]["lr"] = sel.get(m, DEFAULT_LR)
     return w
 
 

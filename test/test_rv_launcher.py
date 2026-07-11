@@ -35,6 +35,32 @@ def test_select_lr_picks_lowest_val_qlike(tmp_path):
     assert sel["gru"] == 0.01
 
 
+def test_select_lr_tolerates_missing_results_dir(tmp_path):
+    assert RUN._select_lr(str(tmp_path / "nope"), ["gru"]) == {}
+
+
+def test_inject_lr_falls_back_to_default(monkeypatch):
+    from experiments.rv.config import tier_S_widths
+    w = RUN._inject_lr(tier_S_widths(), {"gru": 0.03})  # only gru selected
+    assert w["gru"]["lr"] == 0.03
+    for m in MECHANISMS + ["lstm"]:               # unselected -> DEFAULT_LR
+        assert w[m]["lr"] == RUN.DEFAULT_LR
+    assert "lr" not in w[ESN_MODEL]               # ESN is ridge -> no lr
+
+
+def test_stage_finals_matrix_is_well_formed(monkeypatch, tmp_path):
+    from experiments.rv.config import RECURRENT_MODELS, SEEDS
+    calls = []
+    monkeypatch.setattr(RUN, "run_matrix", lambda cfgs, rd, slots, **kw: calls.append(list(cfgs)))
+    RUN.stage_finals(str(tmp_path), [".SPX", ".DJI", ".FTSE", ".GDAXI"],
+                     ["cuda:0", "cuda:1"], 4)
+    hpo, finals = calls[0], calls[1]
+    assert len(finals) == len(RECURRENT_MODELS) * 4 * len(SEEDS)
+    assert all("lr" in c for c in finals if c["model"] != ESN_MODEL)
+    assert {c["device"] for c in finals} == {"cuda:0", "cuda:1"}
+    assert len({c["seed"] for c in finals if c["model"] == "mrn_geom"}) == len(SEEDS)
+
+
 def test_stage_baselines_generates_cpu_har_configs(monkeypatch, tmp_path):
     captured = {}
 
