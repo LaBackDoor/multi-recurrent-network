@@ -56,17 +56,27 @@ def _data_seed(idx: int, tag: str, i: int = 0) -> int:
     return int(hashlib.sha256(f"{idx}:{tag}:{i}".encode()).hexdigest(), 16) % (2**32)
 
 
-def make_data(spec: InstanceSpec, cfg: dict):
-    """Instance-determined data (same for every model); returns train/val/test arrays."""
-    trX, trY = generate_sequence(spec, cfg["train_len"], _data_seed(spec.instance_idx, "train"))
-    vaX, vaY = generate_sequence(spec, cfg["val_len"], _data_seed(spec.instance_idx, "val"))
-    n, L = cfg["n_test_seq"], cfg["test_len"]
-    teX = np.empty((n, L, spec.D), dtype=np.float32)
-    teY = np.empty((n, L), dtype=np.float32)
+def _gen_batch(spec: InstanceSpec, n: int, L: int, tag: str):
+    """n independent instance-determined sequences, shaped [n, L, D] / [n, L]."""
+    X = np.empty((n, L, spec.D), dtype=np.float32)
+    Y = np.empty((n, L), dtype=np.float32)
     for i in range(n):
-        x, y = generate_sequence(spec, L, _data_seed(spec.instance_idx, "test", i))
-        teX[i], teY[i] = x, y
-    return (trX.astype(np.float32), trY.astype(np.float32)), (vaX.astype(np.float32), vaY.astype(np.float32)), (teX, teY)
+        x, y = generate_sequence(spec, L, _data_seed(spec.instance_idx, tag, i))
+        X[i], Y[i] = x, y
+    return X, Y
+
+
+def make_data(spec: InstanceSpec, cfg: dict):
+    """Instance-determined data (same for every model); returns train/val/test arrays.
+
+    Train is one long sequence (split into TBPTT streams by ``fit_stateful``). Val and
+    test are batches of independent sequences so stateful eval runs batched in a single
+    forward pass (batch is free under the launch-bound Python-timestep loop; a single
+    long val sequence would force batch-1 eval every epoch -- the dominant cost)."""
+    trX, trY = generate_sequence(spec, cfg["train_len"], _data_seed(spec.instance_idx, "train"))
+    vaX, vaY = _gen_batch(spec, int(cfg.get("n_val_seq", 8)), cfg["val_len"], "val")
+    teX, teY = _gen_batch(spec, cfg["n_test_seq"], cfg["test_len"], "test")
+    return (trX.astype(np.float32), trY.astype(np.float32)), (vaX, vaY), (teX, teY)
 
 
 # --------------------------------------------------------------------------- #
@@ -80,11 +90,19 @@ def _windows(X: np.ndarray, y: np.ndarray, L: int, t_start: int):
     return Xw.astype(np.float32), y[ts].astype(np.float32)
 
 
+def _windows_any(X, y, L, t_start):
+    """Windows from a single [N,D] sequence or a batch [B,N,D] (concatenated)."""
+    if X.ndim == 3:
+        parts = [_windows(X[b], y[b], L, t_start) for b in range(X.shape[0])]
+        return (np.concatenate([p[0] for p in parts]), np.concatenate([p[1] for p in parts]))
+    return _windows(X, y, L, t_start)
+
+
 def _fit_window(model, trX, trY, vaX, vaY, L, *, lr, max_epochs, patience, batch, device):
-    Xw, yw = _windows(trX, trY, L, t_start=L - 1)
+    Xw, yw = _windows_any(trX, trY, L, t_start=L - 1)
     ds = TensorDataset(torch.from_numpy(Xw), torch.from_numpy(yw))
     loader = DataLoader(ds, batch_size=batch, shuffle=True, drop_last=True)
-    vXw, vyw = _windows(vaX, vaY, L, t_start=L - 1)
+    vXw, vyw = _windows_any(vaX, vaY, L, t_start=L - 1)
     vX = torch.from_numpy(vXw).to(device); vy = torch.from_numpy(vyw).to(device)
     opt = torch.optim.Adam(model.parameters(), lr=lr)
     sched = torch.optim.lr_scheduler.ReduceLROnPlateau(opt, factor=0.5, patience=max(1, patience // 2))
@@ -142,7 +160,8 @@ def run_ktr(cfg: dict, spec: InstanceSpec) -> Tuple[dict, np.ndarray]:
         fit_res = fit_stateful(
             model, trX, trY, vaX, vaY, lr=float(cfg["lr"]),
             max_epochs=int(cfg.get("max_epochs", 60)), patience=int(cfg.get("patience", 12)),
-            segment=segment, n_streams=int(cfg.get("n_streams", 8)), burn_in=burn_in, device=device,
+            segment=segment, n_streams=int(cfg.get("n_streams", 8)), burn_in=burn_in,
+            val_burn_in=cfg.get("val_burn_in"), device=device,
         )
         se = per_sequence_se(model, teX, teY, burn_in=burn_in, segment=segment, device=device)
     elif kind == "esn":

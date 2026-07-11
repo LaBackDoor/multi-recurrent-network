@@ -103,6 +103,7 @@ def fit_stateful(
     segment: int = 256,
     n_streams: int = 8,
     burn_in: int = 2048,
+    val_burn_in: Optional[int] = None,
     clip: float = 1.0,
     min_delta: float = 1e-6,
     device: torch.device,
@@ -124,6 +125,7 @@ def fit_stateful(
     if val_Xt.dim() == 2:  # single val sequence -> add batch dim
         val_Xt, val_yt = val_Xt.unsqueeze(0), val_yt.unsqueeze(0)
 
+    vbi = burn_in if val_burn_in is None else val_burn_in
     optimizer = torch.optim.Adam(model.parameters(), lr=lr)
     scheduler = torch.optim.lr_scheduler.ReduceLROnPlateau(
         optimizer, mode="min", factor=0.5, patience=sched_patience, min_lr=1e-6
@@ -147,7 +149,7 @@ def fit_stateful(
             optimizer.step()
             idx = j
 
-        val_mse = _eval_mse(model, val_Xt, val_yt, burn_in=burn_in, segment=segment, device=device)
+        val_mse = _eval_mse(model, val_Xt, val_yt, burn_in=vbi, segment=segment, device=device)
         scheduler.step(val_mse)
         if val_mse < best_val - min_delta:
             best_val, epochs_to_best, bad = val_mse, epoch + 1, 0

@@ -6,7 +6,7 @@ import torch
 
 from bench.models import count_params
 from bench.models.baselines import (
-    build_esn, build_gru, build_ktr_mrn, build_lstm, build_tcn,
+    build_esn, build_gru, build_ktr_mrkan, build_ktr_mrn, build_lstm, build_tcn,
     build_window_linear, fit_esn,
 )
 from bench.train.stateful import per_sequence_se, run_stateful

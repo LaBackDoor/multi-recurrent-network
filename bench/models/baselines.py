@@ -261,16 +261,19 @@ def fit_esn(esn: ESN, train_X, train_y, val_X, val_y, *, burn_in: int,
     R = esn.reservoir
     A = S.t() @ S
     b = S.t() @ Y
-    Xv = torch.as_tensor(val_X, dtype=torch.float32, device=device).unsqueeze(0)
-    yv = torch.as_tensor(val_y, dtype=torch.float32, device=device).unsqueeze(0)
+    Xv = torch.as_tensor(val_X, dtype=torch.float32, device=device)
+    yv = torch.as_tensor(val_y, dtype=torch.float32, device=device)
+    if Xv.dim() == 2:  # single val sequence -> batch of 1
+        Xv, yv = Xv.unsqueeze(0), yv.unsqueeze(0)
+    sv, _ = esn.drive(Xv, esn.init_state(Xv.shape[0]))  # [B, N, R], batched
+    Sv = sv[:, burn_in:].reshape(-1, R)                 # pool post-burn-in states over streams
+    Yv = yv[:, burn_in:].reshape(-1)
     best = (float("inf"), None, None)
     eye = torch.eye(R, device=device)
     for lam in lambdas:
         w = torch.linalg.solve(A + lam * eye, b)   # [R]
         bias = (Y - S @ w).mean()
-        sv, _ = esn.drive(Xv, esn.init_state(1))
-        pred = sv[0, burn_in:] @ w + bias
-        mse = float(((pred - yv[0, burn_in:]) ** 2).mean())
+        mse = float(((Sv @ w + bias - Yv) ** 2).mean())
         if mse < best[0]:
             best = (mse, w.clone(), bias.clone())
     _, w, bias = best
