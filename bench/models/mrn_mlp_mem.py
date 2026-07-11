@@ -19,7 +19,7 @@ import torch
 
 from src.model.kan import MRKAN
 
-from bench.models.recurrent import DirectHRecurrent
+from bench.models.recurrent import DirectHRecurrent, memory_ratios
 from bench.models.edges import MLPEdge
 
 __all__ = ["build_mrkan_v1", "build_mrn_mlp_mem"]
@@ -31,6 +31,7 @@ def build_mrkan_v1(
     hidden: List[int],
     K: int,
     grid_size: int = 3,
+    rate_schedule: str = "linear",
     device: Optional[torch.device] = None,
 ) -> DirectHRecurrent:
     """MR-KAN v1 wrapped in a direct-H head.
@@ -39,11 +40,15 @@ def build_mrkan_v1(
     + 1)`` (K per non-output layer -> ``[K, K]`` for a single hidden layer);
     ``kan_grid_range = (-3.0, 3.0)`` for the standardized regime;
     ``kan_grid_size = grid_size``. Built on CPU by default.
+
+    ``rate_schedule`` selects the sluggish-update ratio ladder ("linear"
+    canonical (i+1)/K, or "geometric" 2^-i for far longer memory reach).
     """
     device = device if device is not None else torch.device("cpu")
     core = MRKAN(
         nn_structure=[1] + list(hidden) + [H],
         memory_structure=[K] * (len(hidden) + 1),
+        memory_rates=memory_ratios(K, rate_schedule),
         kan_grid_range=(-3.0, 3.0),
         kan_grid_size=grid_size,
         device=device,
@@ -58,12 +63,18 @@ def build_mrn_mlp_mem(
     K: int,
     mlp_hidden: int,
     grid_size: int = 3,
+    rate_schedule: str = "linear",
     device: Optional[torch.device] = None,
 ) -> DirectHRecurrent:
     """Same-locus MRN+MLP control (V0b): build MR-KAN v1, then swap every memory
     KANLinear edge for an ``MLPEdge`` and force the bank loop path.
+
+    ``rate_schedule`` is threaded through to the underlying MR-KAN so the
+    control shares the treatment's fixed multi-timescale memory ladder.
     """
-    wrapped = build_mrkan_v1(L, H, hidden, K, grid_size=grid_size, device=device)
+    wrapped = build_mrkan_v1(
+        L, H, hidden, K, grid_size=grid_size, rate_schedule=rate_schedule, device=device
+    )
     core = wrapped.core
     core_device = next(core.parameters()).device
 

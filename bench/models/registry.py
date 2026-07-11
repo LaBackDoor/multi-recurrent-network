@@ -45,6 +45,7 @@ def build(name: str, L: int, H: int, **cfg) -> nn.Module:
             hidden=cfg["hidden"],
             K=cfg["K"],
             grid_size=cfg.get("grid_size", 3),
+            rate_schedule=cfg.get("rate_schedule", "linear"),
             device=cfg.get("device"),
         )
     if name == "mrn_mlp_mem":
@@ -55,6 +56,7 @@ def build(name: str, L: int, H: int, **cfg) -> nn.Module:
             K=cfg["K"],
             mlp_hidden=cfg["mlp_hidden"],
             grid_size=cfg.get("grid_size", 3),
+            rate_schedule=cfg.get("rate_schedule", "linear"),
             device=cfg.get("device"),
         )
     raise ValueError(
