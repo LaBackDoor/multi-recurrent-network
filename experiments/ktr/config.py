@@ -13,7 +13,9 @@ from typing import Callable, Dict, List
 
 from bench.data.synth_integrator import draw_instance, save_instance
 from bench.models import count_params
-from bench.models.baselines import build_gru, build_ktr_mrn, build_lstm
+from bench.models.baselines import (
+    build_gru, build_ktr_mrkan, build_ktr_mrn, build_ktr_mrn_mlp_mem, build_lstm,
+)
 
 #: Pre-registration tag used as the SHA-seed surrogate (freeze uses the real commit).
 PREREG_TAG = "kt-r-prereg-v1"
@@ -62,18 +64,45 @@ def match_width(build_fn: Callable[[int], object], target: int, candidates: List
     return best_w
 
 
+#: MR-KAN is architecturally floored ABOVE tier-S at grid=3 (the input bank
+#: 12x KANLinear(8->h) dominates), so h=5 (~5823 params, +16% over TIER_S) is the
+#: minimum viable width Fable pre-registered -- the fair readout comparison (Gate K)
+#: therefore runs at tier-M, where MR-KAN and MRN+MLP both reach h>=12. Documented
+#: floor, not a search inflation; a starved claimant we EXPECT to lose at tier-S.
+MRKAN_TIER_S_HIDDEN = 5
+
+
 def tier_S_widths(D: int = 8, K: int = 12) -> Dict[str, dict]:
-    """Param-matched tier-S hyperparameters (MR-KAN/MLP require T3 wiring; filled by
-    the caller after import succeeds)."""
+    """Param-matched tier-S (~5k) hyperparameters for every Gate-M model."""
     mrn_h = match_width(lambda h: build_ktr_mrn(D, [h], K), TIER_S, list(range(8, 30)))
     gru_h = match_width(lambda h: build_gru(D, h), TIER_S, list(range(20, 60)))
     lstm_h = match_width(lambda h: build_lstm(D, h), TIER_S, list(range(18, 50)))
+    h = MRKAN_TIER_S_HIDDEN
+    # MLP-readout control shares MR-KAN's hidden; match its params to MR-KAN's (same-locus).
+    mrkan_np = count_params(build_ktr_mrkan(D, [h], K, grid_size=3))
+    mlp_h = match_width(lambda m: build_ktr_mrn_mlp_mem(D, [h], K, mlp_hidden=m, grid_size=3),
+                        mrkan_np, list(range(2, 20)))
     return {
         "mrn_geom": {"hidden": [mrn_h], "K": K},
+        "mrkan_geom": {"hidden": [h], "K": K, "grid_size": 3},
+        "mrn_mlp_geom": {"hidden": [h], "K": K, "mlp_hidden": mlp_h, "grid_size": 3},
         "gru": {"hidden": gru_h}, "lstm": {"hidden": lstm_h},
         "esn": {"reservoir": 160},  # state-matched to the mechanism (Fable: ~156-161)
         "tcn": {"channels": 16, "layers": 5},
         "window_linear": {"L": 625},
+    }
+
+
+def tier_M_widths(D: int = 8, K: int = 12) -> Dict[str, dict]:
+    """Gate-K tier (~17k): MR-KAN and MRN+MLP at a COMMON hidden, matched to each
+    other's param count so the only difference is the readout (spline vs MLP)."""
+    h = match_width(lambda w: build_ktr_mrkan(D, [w], K, grid_size=3), TIER_M, list(range(8, 44)))
+    mrkan_np = count_params(build_ktr_mrkan(D, [h], K, grid_size=3))
+    mlp_h = match_width(lambda m: build_ktr_mrn_mlp_mem(D, [h], K, mlp_hidden=m, grid_size=3),
+                        mrkan_np, list(range(2, 48)))
+    return {
+        "mrkan_geom": {"hidden": [h], "K": K, "grid_size": 3},
+        "mrn_mlp_geom": {"hidden": [h], "K": K, "mlp_hidden": mlp_h, "grid_size": 3},
     }
 
 

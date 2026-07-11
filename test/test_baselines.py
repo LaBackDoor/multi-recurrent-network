@@ -26,7 +26,18 @@ def test_mrn_adapter_in_stateful_interface():
     assert se.shape == (2, 4)
 
 
+def test_mrkan_adapter_geometric_and_stateful():
+    """MR-KAN builder (post-T3): geometric memory ratios + stateful forward_seq work."""
+    m = build_ktr_mrkan(D=3, hidden=[4], K=8, grid_size=3, device=CPU)
+    bank = m.core.cell.memory_banks["0"]
+    assert torch.allclose(bank.layer_link_ratios[:3],
+                          torch.tensor([1.0, 0.5, 0.25]), atol=1e-6)
+    pred, st = m.forward_seq(torch.randn(2, 5, 3), m.init_state(2))
+    assert pred.shape == (2, 5) and m.detach_state(st) is not None
+
+
 def test_gru_chrono_bias_is_spread():
+    torch.manual_seed(0)  # chrono init draws U(1,tmax-1); seed for determinism
     m = build_gru(D=3, hidden=16, chrono_tmax=100.0, chrono=True)
     # update-gate (z) bias = -log(U(1,99)): all <=0 and widely spread (std ~1.3)
     z = dict(m.rnn.named_parameters())["bias_ih_l0"].detach()[16:32]
