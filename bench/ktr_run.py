@@ -105,12 +105,37 @@ def _windows_any(X, y, L, t_start):
     return _windows(X, y, L, t_start)
 
 
+#: Cap on materialized windows (host RAM + the deep TCN's conv activations). 700k windows
+#: x [625,8] is ~14 GB host and OOMs a batched forward; the window models are non-gating
+#: structural checks and 150k windows vastly over-covers their <=10k params.
+MAX_WINDOWS = 150_000
+
+
+def _subsample(Xw, yw, cap, seed):
+    if len(Xw) <= cap:
+        return Xw, yw
+    idx = np.random.default_rng(seed).choice(len(Xw), size=cap, replace=False)
+    return Xw[idx], yw[idx]
+
+
+@torch.no_grad()
+def _batched_window_mse(model, Xw, yw, batch, device) -> float:
+    """MSE of model over windows [M,L,D], evaluated in chunks (Xw/yw stay on host)."""
+    se, n = 0.0, 0
+    for k in range(0, len(Xw), batch):
+        xb = torch.as_tensor(Xw[k:k + batch], dtype=torch.float32, device=device)
+        yb = torch.as_tensor(yw[k:k + batch], dtype=torch.float32, device=device)
+        se += float(((model(xb) - yb) ** 2).sum()); n += len(xb)
+    return se / max(1, n)
+
+
 def _fit_window(model, trX, trY, vaX, vaY, L, *, lr, max_epochs, patience, batch, device):
     Xw, yw = _windows_any(trX, trY, L, t_start=L - 1)
+    Xw, yw = _subsample(Xw, yw, MAX_WINDOWS, seed=0)
     ds = TensorDataset(torch.from_numpy(Xw), torch.from_numpy(yw))
     loader = DataLoader(ds, batch_size=batch, shuffle=True, drop_last=True)
     vXw, vyw = _windows_any(vaX, vaY, L, t_start=L - 1)
-    vX = torch.from_numpy(vXw).to(device); vy = torch.from_numpy(vyw).to(device)
+    vXw, vyw = _subsample(vXw, vyw, MAX_WINDOWS, seed=1)  # bound the batched val forward
     opt = torch.optim.Adam(model.parameters(), lr=lr)
     sched = torch.optim.lr_scheduler.ReduceLROnPlateau(opt, factor=0.5, patience=max(1, patience // 2))
     best, best_state, bad = float("inf"), None, 0
@@ -122,8 +147,7 @@ def _fit_window(model, trX, trY, vaX, vaY, L, *, lr, max_epochs, patience, batch
             loss = ((model(xb.to(device)) - yb.to(device)) ** 2).mean()
             loss.backward(); opt.step()
         model.eval()
-        with torch.no_grad():
-            v = ((model(vX) - vy) ** 2).mean().item()
+        v = _batched_window_mse(model, vXw, vyw, batch, device)  # chunked -> no OOM
         sched.step(v)
         if v < best - 1e-6:
             best, best_state, bad = v, copy.deepcopy(model.state_dict()), 0
@@ -144,8 +168,7 @@ def _window_per_sequence_se(model, teX, teY, L, burn_in, device) -> np.ndarray:
     out = np.empty(n, dtype=np.float64)
     for i in range(n):
         Xw, yw = _windows(teX[i], teY[i], L, t_start=burn_in)
-        pred = model(torch.from_numpy(Xw).to(device)).cpu().numpy()
-        out[i] = float(np.mean((pred - yw) ** 2))
+        out[i] = _batched_window_mse(model, Xw, yw, 512, device)  # chunked -> no OOM
     return out
 
 
