@@ -25,7 +25,7 @@ SELECT_SEED = 7  # held-out HPO-selection seed, not in finals
 
 CLAIMANTS = ["mrn_geom", "mrn_mlp_geom", "mrkan_geom"]
 GATE_BASELINES = ["gru", "lstm", "esn"]
-STRUCTURAL = ["tcn", "window_linear"]
+STRUCTURAL = ["tcn", "window_linear", "esn_500"]  # reported, non-gating (esn_500 = red-flag context)
 GATE_M_MODELS = CLAIMANTS + GATE_BASELINES + STRUCTURAL
 GATE_K_MODELS = ["mrkan_geom", "mrn_mlp_geom"]
 
@@ -87,9 +87,14 @@ def tier_S_widths(D: int = 8, K: int = 12) -> Dict[str, dict]:
         "mrkan_geom": {"hidden": [h], "K": K, "grid_size": 3},
         "mrn_mlp_geom": {"hidden": [h], "K": K, "mlp_hidden": mlp_h, "grid_size": 3},
         "gru": {"hidden": gru_h}, "lstm": {"hidden": lstm_h},
-        "esn": {"reservoir": 160},  # state-matched to the mechanism (Fable: ~156-161)
-        "tcn": {"channels": 16, "layers": 5},
+        # multi-leak reservoir spanning [2, 2048] -> the fair random-features analog of the
+        # ladder (a uniform leak cannot reach tau_3); state-matched (~160) to the mechanism.
+        "esn": {"reservoir": 160, "leak": "multi", "tau_max": 2048.0},
+        # RF = 1 + (kernel-1)*(2^layers - 1) = 1 + 4*255 = 1021 >= L=625 so the TCN CAN
+        # reach the window-optimal floor (the §2 structural check); non-gating, cap-exempt.
+        "tcn": {"channels": 16, "layers": 8, "kernel": 5, "L": 625},
         "window_linear": {"L": 625},
+        "esn_500": {"reservoir": 500, "leak": "multi", "tau_max": 2048.0},  # larger RF bank (context)
     }
 
 

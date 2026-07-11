@@ -147,14 +147,20 @@ def _chrono_lstm_(rnn: nn.LSTM, t_max: float) -> None:
 
 
 def _chrono_gru_(rnn: nn.GRU, t_max: float) -> None:
-    """GRU chrono init: update-gate bias b_z = -log(U(1, t_max-1)) so retention
-    1-z is spread over long timescales (gates order [r, z, n])."""
+    """GRU chrono init (Tallec-Ollivier, for PyTorch's convention).
+
+    PyTorch computes ``h_t = (1 - z)*n + z*h_{t-1}`` -- the update gate z multiplies the
+    OLD state, so z IS the retention gate. Long timescales therefore need z -> 1, i.e.
+    ``b_z = +log(U(1, t_max-1))`` (POSITIVE): z = sigmoid(b_z) spreads retention over
+    timescales up to t_max. (The Cho -log convention is for ``h_t = z*h_{t-1}+(1-z)*n``
+    with z on the new state -- opposite sign; using it here initializes the GRU memoryless
+    and voids the chrono confound kill.) Gate order is [r, z, n]."""
     H = rnn.hidden_size
     for name, p in rnn.named_parameters():
         if name.startswith("bias_ih"):
             with torch.no_grad():
                 p.zero_()
-                p[H:2 * H] = -torch.log(torch.empty(H).uniform_(1.0, t_max - 1.0))
+                p[H:2 * H] = torch.log(torch.empty(H).uniform_(1.0, t_max - 1.0))
         elif name.startswith("bias_hh"):
             with torch.no_grad():
                 p.zero_()
@@ -209,22 +215,42 @@ def build_lstm(D: int, hidden: int, *, num_layers: int = 1, chrono_tmax: float =
 # --------------------------------------------------------------------------- #
 # Gate baseline: Echo State Network (fixed reservoir + ridge readout)         #
 # --------------------------------------------------------------------------- #
+def log_spaced_leaks(reservoir: int, tau_min: float = 2.0, tau_max: float = 2048.0) -> torch.Tensor:
+    """Per-unit leak rates alpha_i = 1/tau_i, tau log-spaced over [tau_min, tau_max].
+
+    A leaky unit s <- (1-a)s + a*tanh(.) integrates over timescale ~1/a, so spreading
+    the leaks log-uniformly gives a reservoir whose units span short-to-long memory --
+    the honest random-features analog of the mechanism's geometric EMA ladder (and the
+    fix for a uniform-leak ESN whose single timescale ~1/leak cannot reach tau_3)."""
+    taus = torch.logspace(math.log10(tau_min), math.log10(tau_max), reservoir)
+    return (1.0 / taus).clamp(max=1.0)
+
+
 class ESN(nn.Module):
-    """Leaky-integrator ESN. Reservoir is fixed random (state-matched to the
-    mechanism); only the linear readout is trained -- by ridge, not Adam."""
+    """Leaky-integrator ESN. Reservoir is fixed random (state-matched to the mechanism);
+    only the linear readout is trained -- by ridge, not Adam. ``leak`` may be a scalar or
+    a per-unit vector (multi-leak reservoir): the recurrent input is scaled by the unit's
+    leak, so a small leak gives a long integration timescale."""
 
     def __init__(self, D: int, reservoir: int, *, spectral_radius: float = 0.9,
-                 leak: float = 0.3, input_scale: float = 1.0, seed: int = 0):
+                 leak=0.3, input_scale: float = 1.0, seed: int = 0,
+                 tau_max: float = 2048.0):
         super().__init__()
         g = torch.Generator().manual_seed(seed)
         W = torch.randn(reservoir, reservoir, generator=g)
         radius = torch.linalg.eigvals(W).abs().max().real
         W = W * (spectral_radius / radius)
         Win = (torch.rand(reservoir, D, generator=g) * 2 - 1) * input_scale
+        if isinstance(leak, str) and leak == "multi":
+            leak_vec = log_spaced_leaks(reservoir, tau_max=tau_max)   # [R]
+        elif isinstance(leak, (int, float)):
+            leak_vec = torch.full((reservoir,), float(leak))
+        else:
+            leak_vec = torch.as_tensor(leak, dtype=torch.float32).reshape(reservoir)
         self.register_buffer("W", W)
         self.register_buffer("Win", Win)
+        self.register_buffer("leak_vec", leak_vec)  # [R], broadcasts over [B, R]
         self.reservoir = reservoir
-        self.leak = leak
         self.readout = nn.Linear(reservoir, 1)  # set by ridge in fit_esn
 
     def init_state(self, batch_size: int):
@@ -234,9 +260,10 @@ class ESN(nn.Module):
         """Return (states[B,T,R], final_state) without the readout."""
         outs = []
         s = state
+        a = self.leak_vec  # [R]
         for t in range(X.shape[1]):
             pre = X[:, t] @ self.Win.t() + s @ self.W.t()
-            s = (1 - self.leak) * s + self.leak * torch.tanh(pre)
+            s = (1 - a) * s + a * torch.tanh(pre)
             outs.append(s)
         return torch.stack(outs, dim=1), s
 
@@ -250,14 +277,20 @@ class ESN(nn.Module):
 
 @torch.no_grad()
 def fit_esn(esn: ESN, train_X, train_y, val_X, val_y, *, burn_in: int,
-            lambdas=(1e-6, 1e-4, 1e-2, 1.0, 100.0), device) -> dict:
-    """Ridge-fit the ESN readout on post-burn-in reservoir states; select lambda on val."""
+            val_burn_in=None, lambdas=(1e-6, 1e-4, 1e-2, 1.0, 100.0), device) -> dict:
+    """Ridge-fit the ESN readout on post-burn-in reservoir states; select lambda on val.
+
+    ``val_burn_in`` (default = burn_in) is applied to the val sequences separately -- the
+    val sequences are shorter than the test burn-in, so reusing ``burn_in`` there yields an
+    empty slice (NaN loss, no lambda selected). Both burn-ins are clamped to leave >=100
+    scored steps so no slice is ever empty."""
     esn.to(device)
     Xt = torch.as_tensor(train_X, dtype=torch.float32, device=device).unsqueeze(0)
     yt = torch.as_tensor(train_y, dtype=torch.float32, device=device).unsqueeze(0)
+    tr_bi = min(burn_in, max(0, Xt.shape[1] - 100))
     states, _ = esn.drive(Xt, esn.init_state(1))
-    S = states[0, burn_in:]                       # [N, R]
-    Y = yt[0, burn_in:]                            # [N]
+    S = states[0, tr_bi:]                          # [N, R]
+    Y = yt[0, tr_bi:]                              # [N]
     R = esn.reservoir
     A = S.t() @ S
     b = S.t() @ Y
@@ -265,27 +298,31 @@ def fit_esn(esn: ESN, train_X, train_y, val_X, val_y, *, burn_in: int,
     yv = torch.as_tensor(val_y, dtype=torch.float32, device=device)
     if Xv.dim() == 2:  # single val sequence -> batch of 1
         Xv, yv = Xv.unsqueeze(0), yv.unsqueeze(0)
+    vbi = burn_in if val_burn_in is None else val_burn_in
+    vbi = min(vbi, max(0, Xv.shape[1] - 100))      # never empty
     sv, _ = esn.drive(Xv, esn.init_state(Xv.shape[0]))  # [B, N, R], batched
-    Sv = sv[:, burn_in:].reshape(-1, R)                 # pool post-burn-in states over streams
-    Yv = yv[:, burn_in:].reshape(-1)
-    best = (float("inf"), None, None)
+    Sv = sv[:, vbi:].reshape(-1, R)                # pool post-burn-in states over streams
+    Yv = yv[:, vbi:].reshape(-1)
+    best = (float("inf"), None, None, None)
     eye = torch.eye(R, device=device)
     for lam in lambdas:
         w = torch.linalg.solve(A + lam * eye, b)   # [R]
         bias = (Y - S @ w).mean()
         mse = float(((Sv @ w + bias - Yv) ** 2).mean())
         if mse < best[0]:
-            best = (mse, w.clone(), bias.clone())
-    _, w, bias = best
+            best = (mse, w.clone(), bias.clone(), lam)
+    mse, w, bias, lam = best
     esn.readout.weight.copy_(w.unsqueeze(0))
     esn.readout.bias.copy_(bias.unsqueeze(0))
-    return {"best_val_mse": best[0], "lambda_selected": None}
+    return {"best_val_mse": mse, "lambda_selected": lam}
 
 
-def build_esn(D: int, reservoir: int, *, spectral_radius: float = 0.9, leak: float = 0.3,
-              seed: int = 0, device=None) -> ESN:
-    return ESN(D, reservoir, spectral_radius=spectral_radius, leak=leak, seed=seed).to(
-        device or torch.device("cpu"))
+def build_esn(D: int, reservoir: int, *, spectral_radius: float = 0.9, leak=0.3,
+              seed: int = 0, tau_max: float = 2048.0, device=None) -> ESN:
+    """``leak='multi'`` gives a log-spaced multi-leak reservoir spanning [2, tau_max]
+    (the fair random-features analog of the ladder); a float gives a uniform leak."""
+    return ESN(D, reservoir, spectral_radius=spectral_radius, leak=leak, seed=seed,
+               tau_max=tau_max).to(device or torch.device("cpu"))
 
 
 # --------------------------------------------------------------------------- #

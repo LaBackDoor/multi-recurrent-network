@@ -39,9 +39,11 @@ def test_mrkan_adapter_geometric_and_stateful():
 def test_gru_chrono_bias_is_spread():
     torch.manual_seed(0)  # chrono init draws U(1,tmax-1); seed for determinism
     m = build_gru(D=3, hidden=16, chrono_tmax=100.0, chrono=True)
-    # update-gate (z) bias = -log(U(1,99)): all <=0 and widely spread (std ~1.3)
+    # PyTorch z gates the OLD state -> retention = z; chrono b_z = +log(U(1,99)) is
+    # POSITIVE and spread, so the reset units RETAIN (sigmoid(b_z) high) -> long memory.
     z = dict(m.rnn.named_parameters())["bias_ih_l0"].detach()[16:32]
-    assert (z < 0.01).all() and z.std() > 0.5
+    assert (z >= -0.01).all() and z.std() > 0.5          # non-negative, widely spread
+    assert torch.sigmoid(z).mean() > 0.7                  # avg retention >70% (NOT memoryless)
     # vanilla flag -> PyTorch default uniform(+-1/sqrt(H)) init: small, not chrono-spread
     v = dict(build_gru(D=3, hidden=16, chrono=False).rnn.named_parameters())
     assert v["bias_ih_l0"].detach()[16:32].abs().max() < 0.5

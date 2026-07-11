@@ -46,13 +46,20 @@ from experiments.ktr.report import render_report
 # frozen 256-seq / 8k-burn-in protocol.
 REGIME = dict(
     segment=256,
-    n_val_seq=8, val_len=6_000, val_burn_in=3_500,
+    # 48 independent val sequences (batched -> nearly free under the launch-bound loop):
+    # 8 gave only ~12 effective slow-timescale samples -> noisy selection + val/test rank
+    # inversion (Fable C2). More sequences de-noise lr/early-stop/champion selection.
+    n_val_seq=48, val_len=6_000, val_burn_in=3_500,
     n_test_seq=256, test_len=12_000, burn_in=8_000,   # >=256 seqs for paired-t (spec §7)
     train_len=700_000, n_streams=96,
-    max_epochs=50, patience=12,
+    # 80 epochs (not 50): the chrono-RNN baselines are still descending toward the
+    # window-linear floor at 25-50 epochs (Fable C1, the #1 hollow-win risk) and need a
+    # fair full-training budget; patience=18 early-stops the fast-saturating mechanism so
+    # the extra epochs cost mainly the cheap cuDNN baselines.
+    max_epochs=80, patience=18,
 )
 # HPO only needs to RANK lr, not converge -> short budget (KT-1 pattern). Finals use REGIME.
-HPO_EPOCHS = dict(max_epochs=25, patience=8)
+HPO_EPOCHS = dict(max_epochs=30, patience=10)
 
 # Per-model-kind lr grids for the focused HPO (stateful + window; ESN is ridge, no lr).
 LR_GRID = {
@@ -113,10 +120,7 @@ def _hpo_configs(spec0: str, widths: Dict[str, dict], models: List[str], tier: s
     """One config per (model, lr) on instance 0 / SELECT_SEED."""
     out = []
     for model in models:
-        if model == "esn":  # ridge readout, no lr to tune
-            lrs = [None]
-        else:
-            lrs = LR_GRID[model]
+        lrs = LR_GRID.get(model, [None])  # esn / esn_500 are ridge -> no lr to tune
         for lr in lrs:
             cfg = dict(REGIME)
             cfg.update(HPO_EPOCHS)  # short ranking budget; finals train to convergence
@@ -295,12 +299,14 @@ def _load_tier(results_dir: str, tier: str):
 
 def stage_report(out: str, spec_paths: List[str]) -> str:
     results_dir = os.path.join(out, "results")
-    floors = {}
+    floors, floors_lin = {}, {}
     for i, p in enumerate(spec_paths):
-        floors[i] = load_instance(p).floor_window_optimal
+        spec = load_instance(p)
+        floors[i] = spec.floor_window_optimal
+        floors_lin[i] = spec.floor_window_linear
     tierS = _load_tier(results_dir, "S")
     tierM = _load_tier(results_dir, "M")
-    md = render_report(tierS, tierM, list(range(N_INSTANCES)), floors,
+    md = render_report(tierS, tierM, list(range(N_INSTANCES)), floors, floors_lin=floors_lin,
                        copy_control=_copy_summary(results_dir),
                        coverage=_coverage_summary(results_dir))
     path = os.path.join(out, "report.md")

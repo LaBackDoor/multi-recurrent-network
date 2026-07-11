@@ -21,7 +21,7 @@ from bench.stats.synth import aggregate_gate, gate_K_instance, gate_M_instance
 
 CLAIMANTS = ["mrn_geom", "mrn_mlp_geom", "mrkan_geom"]
 GATE_BASELINES = ["gru", "lstm", "esn"]
-STRUCTURAL = ["tcn", "window_linear"]
+STRUCTURAL = ["tcn", "window_linear", "esn_500"]  # reported, non-gating
 
 
 def load_results(results_dir: str) -> Dict[str, Tuple[dict, np.ndarray]]:
@@ -61,9 +61,18 @@ def evaluate_gate_M(results, instances, floors, *, margin=0.05, comp_margin=0.04
                 m, v, e = _seed_avg(grouped[(model, inst)])
                 perseq[model], val[model] = m, v
                 table[(model, inst)] = e
+        if not perseq:
+            continue  # instance not run yet (empty) -> skip, don't fabricate a verdict
+        # Refuse to gate on incomplete data: an instance with ANY results must have ALL
+        # three claimants AND all three gate baselines, else Gate M would silently evaluate
+        # "beat each of the three" against a subset (the hollow-win path, Fable B3).
+        missing = [m for m in CLAIMANTS + GATE_BASELINES if m not in perseq]
+        if missing:
+            raise ValueError(
+                f"instance {inst}: cannot evaluate Gate M -- missing model(s) {missing}. "
+                f"All 3 claimants + 3 gate baselines must be present (spec §2)."
+            )
         claimants = [c for c in CLAIMANTS if c in val]
-        if not claimants or not any(b in perseq for b in GATE_BASELINES):
-            continue
         champ = min(claimants, key=lambda c: val[c])
         baselines = {b: perseq[b] for b in GATE_BASELINES if b in perseq}
         gm = gate_M_instance(perseq[champ], baselines, floors[inst],
@@ -99,7 +108,8 @@ def go_pivot(gate_M_agg: dict, gate_K_agg: dict, floor_cleared_by_window: bool) 
     return "PIVOT (bounded salvage): mechanism cannot exploit beyond-window info at all -> one diagnostic cycle, then terminal."
 
 
-def render_report(tierS, tierK, instances, floors, *, copy_control=None, coverage=None) -> str:
+def render_report(tierS, tierK, instances, floors, *, floors_lin=None,
+                  copy_control=None, coverage=None) -> str:
     """Assemble the markdown GO/PIVOT report."""
     per_M, agg_M, table = evaluate_gate_M(tierS, instances, floors)
     per_K, agg_K = evaluate_gate_K(tierK, instances)
@@ -122,10 +132,37 @@ def render_report(tierS, tierK, instances, floors, *, copy_control=None, coverag
         lines.append(f"- inst {gk['instance']}: MR-KAN vs MLP mean_diff={gk['mean_diff']:.3f} "
                      f"p={gk['p']:.3g} passed={gk['passed']}")
     lines.append(f"- **aggregate: {'PASS' if agg_K['passed'] else 'FAIL'}** ({agg_K['n_won']}/{agg_K['n_instances']})")
+    # Manipulation checks (spec §2, validity gate; erratum v1.3: the linearity check is
+    # window_linear ~= floor_lin, NOT the MRN-vs-nonlinear-claimant ordering). tcn ~= floor_opt
+    # confirms a deep windowed model reaches the window-optimal floor, so the mechanism's win
+    # is genuinely beyond-window. Reported per instance with a tolerance flag (+-0.08).
+    lines += ["", "## Manipulation checks (task-construction validity)"]
+    for i in instances:
+        parts = []
+        wl = table.get(("window_linear", i))
+        if wl is not None and floors_lin and i in floors_lin:
+            ok = abs(wl - floors_lin[i]) <= 0.08
+            parts.append(f"window_linear={wl:.3f} vs floor_lin={floors_lin[i]:.3f} {'OK' if ok else 'CHECK'}")
+        tc = table.get(("tcn", i))
+        if tc is not None:
+            ok = abs(tc - floors[i]) <= 0.08
+            parts.append(f"tcn={tc:.3f} vs floor_opt={floors[i]:.3f} {'OK' if ok else 'CHECK'}")
+        lines.append(f"- inst {i}: " + ("; ".join(parts) if parts else "n/a"))
     if copy_control is not None:
         lines += ["", "## Copy control (predicted MR-KAN loss)", f"- {copy_control}"]
     if coverage is not None:
         lines += ["", "## Coverage curve", f"- {coverage}"]
+    # Did generic gating/reservoir baselines themselves clear the competence bar (i.e. is
+    # the beyond-window info exploitable WITHOUT the mechanism)? Distinguishes the two
+    # Gate-M-fail PIVOT branches (spec §8.1); computed, not assumed (Fable C5).
+    gating = GATE_BASELINES + ["esn_500"]
+    cleared = 0
+    for i in instances:
+        bar = floors[i] - 0.04
+        gate_enmses = [table[(m, i)] for m in gating if (m, i) in table]
+        if gate_enmses and min(gate_enmses) <= bar:
+            cleared += 1
+    floor_cleared_by_window = cleared >= (len(instances) + 1) // 2
     lines += ["", "## Decision (pre-registered GO/PIVOT)",
-              go_pivot(agg_M, agg_K, floor_cleared_by_window=True)]
+              go_pivot(agg_M, agg_K, floor_cleared_by_window=floor_cleared_by_window)]
     return "\n".join(lines)

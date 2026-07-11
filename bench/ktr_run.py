@@ -46,8 +46,15 @@ KTR_BUILDERS = {
     "lstm": (lambda D, c, dev: build_lstm(D, c["hidden"], chrono=c.get("chrono", True),
                                           chrono_tmax=c.get("chrono_tmax", 2048.0), device=dev), "stateful"),
     "esn": (lambda D, c, dev: build_esn(D, c["reservoir"], spectral_radius=c.get("spectral_radius", 0.9),
-                                        leak=c.get("leak", 0.3), seed=c.get("seed", 0), device=dev), "esn"),
-    "tcn": (lambda D, c, dev: build_tcn(D, channels=c.get("channels", 16), layers=c.get("layers", 4), device=dev), "window"),
+                                        leak=c.get("leak", 0.3), tau_max=c.get("tau_max", 2048.0),
+                                        seed=c.get("seed", 0), device=dev), "esn"),
+    # ESN-500 context/red-flag run (spec §6, non-gating): a larger multi-leak random-features
+    # bank -- if it matches the champion, "random features suffice" is reported prominently.
+    "esn_500": (lambda D, c, dev: build_esn(D, c.get("reservoir", 500), spectral_radius=c.get("spectral_radius", 0.9),
+                                            leak=c.get("leak", "multi"), tau_max=c.get("tau_max", 2048.0),
+                                            seed=c.get("seed", 0), device=dev), "esn"),
+    "tcn": (lambda D, c, dev: build_tcn(D, channels=c.get("channels", 16), layers=c.get("layers", 4),
+                                        kernel=c.get("kernel", 3), device=dev), "window"),
     "window_linear": (lambda D, c, dev: build_window_linear(c["L"], D, device=dev), "window"),
 }
 
@@ -165,7 +172,8 @@ def run_ktr(cfg: dict, spec: InstanceSpec) -> Tuple[dict, np.ndarray]:
         )
         se = per_sequence_se(model, teX, teY, burn_in=burn_in, segment=segment, device=device)
     elif kind == "esn":
-        fit_res = fit_esn(model, trX, trY, vaX, vaY, burn_in=burn_in, device=device)
+        fit_res = fit_esn(model, trX, trY, vaX, vaY, burn_in=burn_in,
+                          val_burn_in=cfg.get("val_burn_in"), device=device)
         se = per_sequence_se(model, teX, teY, burn_in=burn_in, segment=segment, device=device)
     elif kind == "window":
         fit_res = _fit_window(model, trX, trY, vaX, vaY, cfg["L"], lr=float(cfg["lr"]),
@@ -182,6 +190,9 @@ def run_ktr(cfg: dict, spec: InstanceSpec) -> Tuple[dict, np.ndarray]:
         "instance_idx": spec.instance_idx, "seed": int(cfg["seed"]), "n_params": int(n_params),
         "mean_enmse": float(per_seq_enmse.mean()), "std_enmse": float(per_seq_enmse.std()),
         "best_val_mse": float(fit_res.get("best_val_mse", float("nan"))),
+        "epochs_to_best": fit_res.get("epochs_to_best"),  # None for esn/window; diagnoses undertraining
+        "epochs_run": fit_res.get("epochs_run"),
+        "lambda_selected": fit_res.get("lambda_selected"),
         "floor_window_optimal": spec.floor_window_optimal,
         "floor_window_linear": spec.floor_window_linear,
         "competence_bar": spec.floor_window_optimal - cfg.get("comp_margin", 0.04),
