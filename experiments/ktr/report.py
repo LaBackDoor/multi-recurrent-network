@@ -27,11 +27,16 @@ STRUCTURAL = ["tcn", "window_linear", "esn_500"]  # reported, non-gating
 def load_results(results_dir: str) -> Dict[str, Tuple[dict, np.ndarray]]:
     out = {}
     for jf in glob.glob(os.path.join(results_dir, "*.json")):
-        rid = os.path.basename(jf)[:-5]
+        name = os.path.basename(jf)
+        if name.startswith("_cfg_"):
+            continue  # orchestrator's transient in-flight config file, not a result
+        rid = name[:-5]
+        per_path = os.path.join(results_dir, f"{rid}.per_seq.npy")
+        if not os.path.exists(per_path):
+            continue  # a run mid-write (json before .npy) or a crashed run
         with open(jf) as f:
             res = json.load(f)
-        per = np.load(os.path.join(results_dir, f"{rid}.per_seq.npy"))
-        out[rid] = (res, per)
+        out[rid] = (res, np.load(per_path))
     return out
 
 
