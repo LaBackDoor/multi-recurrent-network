@@ -516,6 +516,7 @@ class MRKANCell(nn.Module):
         hidden_bias_init_value: Optional[float] = 0.5,
         init_memory_mode: str = "random",
         init_memory_value: float = 0.5,
+        memory_rates: Optional[List[float]] = None,
         # KAN config (shared across memory KANs and any path KANs)
         kan_grid_size: int = 3,
         kan_spline_order: int = 3,
@@ -549,6 +550,7 @@ class MRKANCell(nn.Module):
         self.hidden_bias_init_value = hidden_bias_init_value
         self.init_memory_mode = init_memory_mode
         self.init_memory_value = init_memory_value
+        self.memory_rates = list(memory_rates) if memory_rates is not None else None
         self.device = device or default_device()
         self.memory_structure = list(memory_structure) + [0] * (
             self.num_layers - len(memory_structure)
@@ -629,10 +631,21 @@ class MRKANCell(nn.Module):
             if num_memories > 0:
                 target = self._chain_target(layer_idx)
                 target_layer_sizes = {target: nn_structure[target]}
+                # Fixed-ratio ladder: default (i+1)/K when None, or a caller-
+                # supplied ladder (e.g. geometric 2**-i) for longer memory reach.
+                # Threaded into the bank's persistent layer_link_ratios buffer via
+                # custom_ratios (length must equal this bank's K). Ignored on the
+                # learn_ratios=True path, where the RCU sets ratios per timestep.
+                bank_ratios = (
+                    torch.tensor(memory_rates, dtype=torch.float32)
+                    if memory_rates is not None
+                    else None
+                )
                 self.memory_banks[str(layer_idx)] = KANMemoryBank(
                     num_items=num_memories,
                     layer_size=nn_structure[layer_idx],
                     target_layer_sizes=target_layer_sizes,
+                    custom_ratios=bank_ratios,
                     kan_grid_size=kan_grid_size,
                     kan_spline_order=kan_spline_order,
                     kan_enable_standalone_scale_spline=kan_enable_standalone_scale_spline,

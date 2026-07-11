@@ -56,6 +56,11 @@ class MRKAN(nn.Module):
         nn_structure, memory_structure: same as MRN.
         weight_init_range, hidden_bias_init_value: as in v1.
         init_memory_mode, init_memory_value: as in v1.
+        memory_rates: optional per-item sluggish-update ratios r_i (length K)
+            applied to every bank's fixed-ratio ladder. None uses the thesis
+            canonical linear ladder (i+1)/K; pass e.g. a geometric ladder 2**-i
+            for far longer memory horizons at the same K. No effect on the
+            learn_ratios=True (RCU) path, which sets ratios per timestep.
         kan_grid_size, kan_spline_order, kan_use_layernorm,
             kan_enable_standalone_scale_spline, kan_grid_range,
             kan_base_activation: KAN config shared across memory KANs and
@@ -81,6 +86,7 @@ class MRKAN(nn.Module):
         hidden_bias_init_value: Optional[float] = 0.5,
         init_memory_mode: str = "random",
         init_memory_value: float = 0.5,
+        memory_rates: Optional[List[float]] = None,
         kan_grid_size: int = 3,
         kan_spline_order: int = 3,
         kan_enable_standalone_scale_spline: bool = False,
@@ -109,6 +115,7 @@ class MRKAN(nn.Module):
             hidden_bias_init_value=hidden_bias_init_value,
             init_memory_mode=init_memory_mode,
             init_memory_value=init_memory_value,
+            memory_rates=memory_rates,
             kan_grid_size=kan_grid_size,
             kan_spline_order=kan_spline_order,
             kan_enable_standalone_scale_spline=kan_enable_standalone_scale_spline,
