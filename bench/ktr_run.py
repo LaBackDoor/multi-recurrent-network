@@ -169,3 +169,34 @@ def run_ktr(cfg: dict, spec: InstanceSpec) -> Tuple[dict, np.ndarray]:
         "wall_clock_s": float(wall), "config": {k: v for k, v in cfg.items() if k != "device"},
     }
     return result, per_seq_enmse.astype(np.float64)
+
+
+def main() -> None:
+    """CLI: run one KT-R config (with an embedded frozen-spec path); write results
+    atomically. Mirrors bench.runner so bench.orchestrate can drive it."""
+    import argparse
+    import json
+    import os
+
+    from bench.data.synth_integrator import load_instance
+
+    ap = argparse.ArgumentParser(description="Run one KT-R config.")
+    ap.add_argument("--config", required=True, help="JSON config incl. 'spec_path'")
+    ap.add_argument("--results-dir", required=True)
+    args = ap.parse_args()
+    with open(args.config) as f:
+        cfg = json.load(f)
+    spec = load_instance(cfg["spec_path"])
+    result, per_seq = run_ktr(cfg, spec)
+
+    os.makedirs(args.results_dir, exist_ok=True)
+    rid = cfg["run_id"]
+    np.save(os.path.join(args.results_dir, f"{rid}.per_seq.npy"), per_seq)
+    tmp = os.path.join(args.results_dir, f"{rid}.json.tmp")
+    with open(tmp, "w") as f:
+        json.dump(result, f, indent=2)
+    os.replace(tmp, os.path.join(args.results_dir, f"{rid}.json"))
+
+
+if __name__ == "__main__":
+    main()
