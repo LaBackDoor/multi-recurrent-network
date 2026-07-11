@@ -1,0 +1,171 @@
+"""KT-R run: one (model, instance, seed) config -> per-sequence eNMSE (spec §2,§5,§7).
+
+``run_ktr(cfg, spec)`` is the deterministic unit of work: it generates the instance's
+train/val sequences and >=256 independent test sequences (data is instance-determined,
+identical for every model; only the model init uses ``cfg['seed']``), trains via the
+path for the model's kind (stateful TBPTT / ESN ridge / windowed), evaluates each test
+sequence statefully after burn-in, and returns per-sequence eNMSE against the frozen
+Bayes constants. The orchestrator composes it across the model x instance x seed matrix.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import time
+from typing import Dict, Tuple
+
+import numpy as np
+import torch
+import torch.nn as nn
+from torch.utils.data import DataLoader, TensorDataset
+
+from bench.data.synth_integrator import InstanceSpec, eNMSE, generate_sequence
+from bench.models import count_params
+from bench.models.baselines import (
+    build_esn, build_gru, build_ktr_mrkan, build_ktr_mrn, build_ktr_mrn_mlp_mem,
+    build_lstm, build_tcn, build_window_linear, fit_esn,
+)
+from bench.train.seed import seed_everything, set_determinism_env
+from bench.train.stateful import fit_stateful, per_sequence_se
+
+
+# name -> (builder(D, cfg, device) -> model, kind)
+def _b(fn):
+    return fn
+
+
+KTR_BUILDERS = {
+    "mrn_geom": (lambda D, c, dev: build_ktr_mrn(D, c["hidden"], c["K"], rate_schedule="geometric",
+                                                 memory_init=c.get("memory_init", "uniform"), device=dev), "stateful"),
+    "mrn_mlp_geom": (lambda D, c, dev: build_ktr_mrn_mlp_mem(D, c["hidden"], c["K"], mlp_hidden=c["mlp_hidden"],
+                                                             grid_size=c.get("grid_size", 3), rate_schedule="geometric", device=dev), "stateful"),
+    "mrkan_geom": (lambda D, c, dev: build_ktr_mrkan(D, c["hidden"], c["K"], grid_size=c.get("grid_size", 3),
+                                                     rate_schedule="geometric", device=dev), "stateful"),
+    "gru": (lambda D, c, dev: build_gru(D, c["hidden"], chrono=c.get("chrono", True),
+                                        chrono_tmax=c.get("chrono_tmax", 2048.0), device=dev), "stateful"),
+    "lstm": (lambda D, c, dev: build_lstm(D, c["hidden"], chrono=c.get("chrono", True),
+                                          chrono_tmax=c.get("chrono_tmax", 2048.0), device=dev), "stateful"),
+    "esn": (lambda D, c, dev: build_esn(D, c["reservoir"], spectral_radius=c.get("spectral_radius", 0.9),
+                                        leak=c.get("leak", 0.3), seed=c.get("seed", 0), device=dev), "esn"),
+    "tcn": (lambda D, c, dev: build_tcn(D, channels=c.get("channels", 16), layers=c.get("layers", 4), device=dev), "window"),
+    "window_linear": (lambda D, c, dev: build_window_linear(c["L"], D, device=dev), "window"),
+}
+
+
+def _data_seed(idx: int, tag: str, i: int = 0) -> int:
+    return int(hashlib.sha256(f"{idx}:{tag}:{i}".encode()).hexdigest(), 16) % (2**32)
+
+
+def make_data(spec: InstanceSpec, cfg: dict):
+    """Instance-determined data (same for every model); returns train/val/test arrays."""
+    trX, trY = generate_sequence(spec, cfg["train_len"], _data_seed(spec.instance_idx, "train"))
+    vaX, vaY = generate_sequence(spec, cfg["val_len"], _data_seed(spec.instance_idx, "val"))
+    n, L = cfg["n_test_seq"], cfg["test_len"]
+    teX = np.empty((n, L, spec.D), dtype=np.float32)
+    teY = np.empty((n, L), dtype=np.float32)
+    for i in range(n):
+        x, y = generate_sequence(spec, L, _data_seed(spec.instance_idx, "test", i))
+        teX[i], teY[i] = x, y
+    return (trX.astype(np.float32), trY.astype(np.float32)), (vaX.astype(np.float32), vaY.astype(np.float32)), (teX, teY)
+
+
+# --------------------------------------------------------------------------- #
+# Windowed training/eval for the structural-check models (TCN, window-linear) #
+# --------------------------------------------------------------------------- #
+def _windows(X: np.ndarray, y: np.ndarray, L: int, t_start: int):
+    """Windows x_{t-L+1:t} -> y_t for t in [t_start, N). Returns (Xw[M,L,D], yt[M])."""
+    N = len(X)
+    ts = np.arange(max(t_start, L - 1), N)
+    Xw = np.stack([X[t - L + 1: t + 1] for t in ts])
+    return Xw.astype(np.float32), y[ts].astype(np.float32)
+
+
+def _fit_window(model, trX, trY, vaX, vaY, L, *, lr, max_epochs, patience, batch, device):
+    Xw, yw = _windows(trX, trY, L, t_start=L - 1)
+    ds = TensorDataset(torch.from_numpy(Xw), torch.from_numpy(yw))
+    loader = DataLoader(ds, batch_size=batch, shuffle=True, drop_last=True)
+    vXw, vyw = _windows(vaX, vaY, L, t_start=L - 1)
+    vX = torch.from_numpy(vXw).to(device); vy = torch.from_numpy(vyw).to(device)
+    opt = torch.optim.Adam(model.parameters(), lr=lr)
+    sched = torch.optim.lr_scheduler.ReduceLROnPlateau(opt, factor=0.5, patience=max(1, patience // 2))
+    best, best_state, bad = float("inf"), None, 0
+    import copy
+    for _ in range(max_epochs):
+        model.train()
+        for xb, yb in loader:
+            opt.zero_grad()
+            loss = ((model(xb.to(device)) - yb.to(device)) ** 2).mean()
+            loss.backward(); opt.step()
+        model.eval()
+        with torch.no_grad():
+            v = ((model(vX) - vy) ** 2).mean().item()
+        sched.step(v)
+        if v < best - 1e-6:
+            best, best_state, bad = v, copy.deepcopy(model.state_dict()), 0
+        else:
+            bad += 1
+            if bad >= patience:
+                break
+    if best_state:
+        model.load_state_dict(best_state)
+    return {"best_val_mse": best}
+
+
+@torch.no_grad()
+def _window_per_sequence_se(model, teX, teY, L, burn_in, device) -> np.ndarray:
+    """Per-sequence mean SE over steps [burn_in:], predicting y_t from its L-window."""
+    model.eval()
+    n = teX.shape[0]
+    out = np.empty(n, dtype=np.float64)
+    for i in range(n):
+        Xw, yw = _windows(teX[i], teY[i], L, t_start=burn_in)
+        pred = model(torch.from_numpy(Xw).to(device)).cpu().numpy()
+        out[i] = float(np.mean((pred - yw) ** 2))
+    return out
+
+
+# --------------------------------------------------------------------------- #
+def run_ktr(cfg: dict, spec: InstanceSpec) -> Tuple[dict, np.ndarray]:
+    """Train + evaluate one model on one instance/seed. Returns (result, per_seq_enmse)."""
+    set_determinism_env()
+    device = torch.device(cfg.get("device", "cpu"))
+    burn_in, segment = cfg["burn_in"], cfg.get("segment", 256)
+    build, kind = KTR_BUILDERS[cfg["model"]]
+    (trX, trY), (vaX, vaY), (teX, teY) = make_data(spec, cfg)
+
+    seed_everything(int(cfg["seed"]))
+    model = build(spec.D, cfg, device)
+    n_params = count_params(model) if isinstance(model, nn.Module) else 0
+
+    t0 = time.time()
+    if kind == "stateful":
+        fit_res = fit_stateful(
+            model, trX, trY, vaX, vaY, lr=float(cfg["lr"]),
+            max_epochs=int(cfg.get("max_epochs", 60)), patience=int(cfg.get("patience", 12)),
+            segment=segment, n_streams=int(cfg.get("n_streams", 8)), burn_in=burn_in, device=device,
+        )
+        se = per_sequence_se(model, teX, teY, burn_in=burn_in, segment=segment, device=device)
+    elif kind == "esn":
+        fit_res = fit_esn(model, trX, trY, vaX, vaY, burn_in=burn_in, device=device)
+        se = per_sequence_se(model, teX, teY, burn_in=burn_in, segment=segment, device=device)
+    elif kind == "window":
+        fit_res = _fit_window(model, trX, trY, vaX, vaY, cfg["L"], lr=float(cfg["lr"]),
+                              max_epochs=int(cfg.get("max_epochs", 60)), patience=int(cfg.get("patience", 12)),
+                              batch=int(cfg.get("batch", 256)), device=device)
+        se = _window_per_sequence_se(model, teX, teY, cfg["L"], burn_in, device)
+    else:
+        raise ValueError(f"unknown kind {kind}")
+    wall = time.time() - t0
+
+    per_seq_enmse = eNMSE(se, spec)  # [n_test_seq]
+    result = {
+        "run_id": cfg["run_id"], "model": cfg["model"], "kind": kind,
+        "instance_idx": spec.instance_idx, "seed": int(cfg["seed"]), "n_params": int(n_params),
+        "mean_enmse": float(per_seq_enmse.mean()), "std_enmse": float(per_seq_enmse.std()),
+        "best_val_mse": float(fit_res.get("best_val_mse", float("nan"))),
+        "floor_window_optimal": spec.floor_window_optimal,
+        "floor_window_linear": spec.floor_window_linear,
+        "competence_bar": spec.floor_window_optimal - cfg.get("comp_margin", 0.04),
+        "wall_clock_s": float(wall), "config": {k: v for k, v in cfg.items() if k != "device"},
+    }
+    return result, per_seq_enmse.astype(np.float64)

@@ -31,6 +31,8 @@ __all__ = [
     "generate_sequence",
     "estimate_constants",
     "eNMSE",
+    "save_instance",
+    "load_instance",
 ]
 
 # Task defaults (spec §4).
@@ -277,7 +279,33 @@ def _block_se(resid: np.ndarray, var_f: float, n_blocks: int = 20) -> float:
     return float(np.std(vals) / math.sqrt(n_blocks))
 
 
-def eNMSE(mse: float, spec: InstanceSpec) -> float:
-    """Excess normalized MSE: (MSE - sigma^2)/(Var(y) - sigma^2). 0=Bayes, 1=mean."""
-    denom = spec.var_y - spec.sigma**2
-    return (mse - spec.sigma**2) / denom
+def eNMSE(mse, spec: InstanceSpec):
+    """Excess normalized MSE: (MSE - sigma^2)/(Var(y) - sigma^2). 0=Bayes, 1=mean.
+    Scalar or array `mse`."""
+    return (np.asarray(mse) - spec.sigma**2) / (spec.var_y - spec.sigma**2)
+
+
+def save_instance(spec: InstanceSpec, path: str) -> None:
+    """Freeze an instance (constants + geometry) to a .npz so workers share it exactly."""
+    np.savez(
+        path, commit_sha=spec.commit_sha, instance_idx=spec.instance_idx, D=spec.D,
+        taus=spec.taus, alphas=spec.alphas, norms=spec.norms, mix=spec.mix, L=spec.L,
+        kind=spec.kind, lag=spec.lag, var_f=spec.var_f, sigma=spec.sigma, var_y=spec.var_y,
+        floor_window_optimal=spec.floor_window_optimal,
+        floor_window_linear=spec.floor_window_linear,
+        mc=np.array(spec.mc, dtype=object),
+    )
+
+
+def load_instance(path: str) -> InstanceSpec:
+    d = np.load(path, allow_pickle=True)
+    spec = InstanceSpec(
+        commit_sha=str(d["commit_sha"]), instance_idx=int(d["instance_idx"]), D=int(d["D"]),
+        taus=list(d["taus"]), alphas=list(d["alphas"]), norms=list(d["norms"]),
+        mix=d["mix"], L=int(d["L"]), kind=str(d["kind"]), lag=int(d["lag"]),
+    )
+    spec.var_f = float(d["var_f"]); spec.sigma = float(d["sigma"]); spec.var_y = float(d["var_y"])
+    spec.floor_window_optimal = float(d["floor_window_optimal"])
+    spec.floor_window_linear = float(d["floor_window_linear"])
+    spec.mc = d["mc"].item() if "mc" in d else {}
+    return spec
