@@ -225,6 +225,7 @@ data/exchange_rate/
 data/ili/
 data/m3/
 data/wti/
+data/rv/
 data/synthetic/cache/
 
 # Bench harness: experiment run outputs

@@ -202,6 +202,8 @@ def _copy_summary(results_dir: str) -> str:
 def _load_tier(results_dir: str, tier: str):
     """Load {run_id -> (res, per_seq)} for one tier (report expects this shape)."""
     out = {}
+    if not os.path.isdir(results_dir):
+        return out
     for name in os.listdir(results_dir):
         if not (name.startswith(f"{tier}_") and name.endswith(".json")):
             continue
