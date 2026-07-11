@@ -37,13 +37,22 @@ from experiments.ktr.report import render_report
 # --------------------------------------------------------------------------- #
 # Finals train regime (large-batch; tuned from the convergence pilots).        #
 # --------------------------------------------------------------------------- #
+# Tuned from the convergence pilots (2026-07-10): at large batch (n_streams=96, lr=0.02)
+# mrn_geom reaches eNMSE 0.008 -- near the Bayes floor, ~26x under the 0.213 bar -- so the
+# mechanism passes DECISIVELY with huge margin on far less data/epochs than the 90-epoch
+# pilot. train_len 700k / n_streams 96 -> stream ~7.3k warms tau3<=1680 (~4.3x, 98.6%);
+# 50 epochs keeps the margin while making the Python-loop-bound KAN family (2-2.6 ms/step,
+# 60 finals runs) tractable. Val is short (selection-only, 3-tau burn-in); test keeps the
+# frozen 256-seq / 8k-burn-in protocol.
 REGIME = dict(
     segment=256,
-    n_val_seq=8, val_len=10_000, val_burn_in=4_500,
+    n_val_seq=8, val_len=6_000, val_burn_in=3_500,
     n_test_seq=256, test_len=12_000, burn_in=8_000,   # >=256 seqs for paired-t (spec §7)
-    train_len=1_500_000, n_streams=96,                 # stream_len ~15.6k (>10x tau3 warmup)
-    max_epochs=90, patience=16,
+    train_len=700_000, n_streams=96,
+    max_epochs=50, patience=12,
 )
+# HPO only needs to RANK lr, not converge -> short budget (KT-1 pattern). Finals use REGIME.
+HPO_EPOCHS = dict(max_epochs=25, patience=8)
 
 # Per-model-kind lr grids for the focused HPO (stateful + window; ESN is ridge, no lr).
 LR_GRID = {
@@ -110,6 +119,7 @@ def _hpo_configs(spec0: str, widths: Dict[str, dict], models: List[str], tier: s
             lrs = LR_GRID[model]
         for lr in lrs:
             cfg = dict(REGIME)
+            cfg.update(HPO_EPOCHS)  # short ranking budget; finals train to convergence
             cfg.update(widths.get(model, {}))
             if model in ("tcn", "window_linear"):
                 cfg.update(WINDOW_EXTRA)
