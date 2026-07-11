@@ -1,0 +1,208 @@
+"""KT-R launcher: freeze instances -> lr-HPO (select seed) -> 5-seed finals
+(Gate M tier-S + Gate K tier-M) -> report. Every stage is resumable: the
+orchestrator skips any config whose result JSON already exists and matches.
+
+Throughput is launch-bound (throughput_probe 2026-07-10: MRN ms/step flat 0.8ms to
+batch 1024; MR-KAN 2.6ms to ~batch 256) -> large batch for gradient quality at
+~constant wall/epoch, with a few runs packed per GPU. HPO is a focused lr sweep
+(the architectures are fixed: widths param-matched, K=12 geometric) rather than the
+full 24-trial search -- lr is the dominant free knob for these fixed models.
+
+Usage:
+  python -m experiments.ktr.run --stage all --out experiments/ktr/_run \\
+      --devices cuda:0,cuda:1 --slots 4 --mc-steps 10000000
+  python -m experiments.ktr.run --stage report --out experiments/ktr/_run   # re-render only
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from typing import Dict, List
+
+import numpy as np
+
+from bench.data.synth_integrator import load_instance
+from bench.orchestrate import run_matrix
+from experiments.ktr.config import (
+    GATE_K_MODELS, GATE_M_MODELS, N_INSTANCES, SEEDS, SELECT_SEED,
+    freeze_instances, gen_configs, tier_M_widths, tier_S_widths,
+)
+from experiments.ktr.report import render_report
+
+# --------------------------------------------------------------------------- #
+# Finals train regime (large-batch; tuned from the convergence pilots).        #
+# --------------------------------------------------------------------------- #
+REGIME = dict(
+    segment=256,
+    n_val_seq=8, val_len=10_000, val_burn_in=4_500,
+    n_test_seq=256, test_len=12_000, burn_in=8_000,   # >=256 seqs for paired-t (spec §7)
+    train_len=1_500_000, n_streams=96,                 # stream_len ~15.6k (>10x tau3 warmup)
+    max_epochs=90, patience=16,
+)
+
+# Per-model-kind lr grids for the focused HPO (stateful + window; ESN is ridge, no lr).
+LR_GRID = {
+    "mrn_geom": [0.005, 0.01, 0.02], "mrn_mlp_geom": [0.005, 0.01, 0.02],
+    "mrkan_geom": [0.005, 0.01, 0.02], "gru": [0.005, 0.01, 0.02], "lstm": [0.005, 0.01, 0.02],
+    "tcn": [0.001, 0.003, 0.01], "window_linear": [0.001, 0.003, 0.01],
+}
+WINDOW_EXTRA = {"batch": 512}  # window models train on shuffled minibatches
+
+
+def _assign_devices(configs: List[dict], devices: List[str]) -> None:
+    for i, c in enumerate(configs):
+        c["device"] = devices[i % len(devices)]
+
+
+def stage_freeze(out: str, mc_steps: int) -> List[str]:
+    inst_dir = os.path.join(out, "instances")
+    paths = [os.path.join(inst_dir, f"inst{i}.npz") for i in range(N_INSTANCES)]
+    if all(os.path.exists(p) for p in paths):
+        print(f"[freeze] {N_INSTANCES} instances already frozen")
+        return paths
+    print(f"[freeze] freezing {N_INSTANCES} instances at {mc_steps:,} MC steps ...")
+    return freeze_instances(inst_dir, mc_steps=mc_steps)
+
+
+def _hpo_configs(spec0: str, widths: Dict[str, dict], models: List[str], tier: str) -> List[dict]:
+    """One config per (model, lr) on instance 0 / SELECT_SEED."""
+    out = []
+    for model in models:
+        if model == "esn":  # ridge readout, no lr to tune
+            lrs = [None]
+        else:
+            lrs = LR_GRID[model]
+        for lr in lrs:
+            cfg = dict(REGIME)
+            cfg.update(widths.get(model, {}))
+            if model in ("tcn", "window_linear"):
+                cfg.update(WINDOW_EXTRA)
+            if lr is not None:
+                cfg["lr"] = lr
+            tag = "na" if lr is None else str(lr)
+            cfg.update(run_id=f"hpo_{tier}_{model}_lr{tag}", model=model,
+                       instance_idx=0, seed=SELECT_SEED, spec_path=spec0, tier=tier)
+            out.append(cfg)
+    return out
+
+
+def _select_lr(results_dir: str, models: List[str], tier: str) -> Dict[str, float]:
+    """Pick the lr with the lowest val MSE per model from the HPO result JSONs."""
+    best: Dict[str, tuple] = {}
+    for name in os.listdir(results_dir):
+        if not (name.startswith(f"hpo_{tier}_") and name.endswith(".json")):
+            continue
+        with open(os.path.join(results_dir, name)) as f:
+            r = json.load(f)
+        m, v = r["model"], r.get("best_val_mse", float("inf"))
+        lr = r.get("config", {}).get("lr")
+        if lr is None:
+            continue
+        if m not in best or v < best[m][0]:
+            best[m] = (v, lr)
+    return {m: lr for m, (v, lr) in best.items()}
+
+
+def stage_hpo(out: str, spec0: str, devices: List[str], slots: int) -> Dict[str, Dict[str, float]]:
+    results_dir = os.path.join(out, "results")
+    selected = {}
+    for tier, widths, models in [
+        ("S", tier_S_widths(), GATE_M_MODELS),
+        ("M", tier_M_widths(), GATE_K_MODELS),
+    ]:
+        cfgs = _hpo_configs(spec0, widths, models, tier)
+        _assign_devices(cfgs, devices)
+        print(f"[hpo:{tier}] {len(cfgs)} lr-trials")
+        run_matrix(cfgs, results_dir, {d: slots for d in devices},
+                   log_path=os.path.join(out, "orchestrate.log"),
+                   runner_module="bench.ktr_run", done_key="mean_enmse")
+        selected[tier] = _select_lr(results_dir, models, tier)
+        print(f"[hpo:{tier}] selected lr: {selected[tier]}")
+    with open(os.path.join(out, "selected_lr.json"), "w") as f:
+        json.dump(selected, f, indent=2)
+    return selected
+
+
+def _inject_lr(widths: Dict[str, dict], sel: Dict[str, float], models: List[str]) -> Dict[str, dict]:
+    w = {m: dict(widths.get(m, {})) for m in models}
+    for m in models:
+        if m in sel:
+            w[m]["lr"] = sel[m]
+        if m in ("tcn", "window_linear"):
+            w[m].update(WINDOW_EXTRA)
+    return w
+
+
+def stage_finals(out: str, spec_paths: List[str], sel: Dict[str, Dict[str, float]],
+                 devices: List[str], slots: int) -> None:
+    results_dir = os.path.join(out, "results")
+    wS = _inject_lr(tier_S_widths(), sel.get("S", {}), GATE_M_MODELS)
+    wM = _inject_lr(tier_M_widths(), sel.get("M", {}), GATE_K_MODELS)
+    cfgs = (gen_configs(spec_paths, wS, REGIME, GATE_M_MODELS, SEEDS, "S")
+            + gen_configs(spec_paths, wM, REGIME, GATE_K_MODELS, SEEDS, "M"))
+    _assign_devices(cfgs, devices)
+    print(f"[finals] {len(cfgs)} runs "
+          f"({len(GATE_M_MODELS)} tier-S + {len(GATE_K_MODELS)} tier-M) x {N_INSTANCES} inst x {len(SEEDS)} seeds")
+    run_matrix(cfgs, results_dir, {d: slots for d in devices},
+               log_path=os.path.join(out, "orchestrate.log"),
+               runner_module="bench.ktr_run", done_key="mean_enmse")
+
+
+def _load_tier(results_dir: str, tier: str):
+    """Load {run_id -> (res, per_seq)} for one tier (report expects this shape)."""
+    out = {}
+    for name in os.listdir(results_dir):
+        if not (name.startswith(f"{tier}_") and name.endswith(".json")):
+            continue
+        rid = name[:-5]
+        with open(os.path.join(results_dir, name)) as f:
+            res = json.load(f)
+        per = np.load(os.path.join(results_dir, f"{rid}.per_seq.npy"))
+        out[rid] = (res, per)
+    return out
+
+
+def stage_report(out: str, spec_paths: List[str]) -> str:
+    results_dir = os.path.join(out, "results")
+    floors = {}
+    for i, p in enumerate(spec_paths):
+        floors[i] = load_instance(p).floor_window_optimal
+    tierS = _load_tier(results_dir, "S")
+    tierM = _load_tier(results_dir, "M")
+    md = render_report(tierS, tierM, list(range(N_INSTANCES)), floors)
+    path = os.path.join(out, "report.md")
+    with open(path, "w") as f:
+        f.write(md)
+    print(f"[report] wrote {path} ({len(tierS)} tier-S + {len(tierM)} tier-M results)")
+    return path
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description="Run the KT-R experiment matrix.")
+    ap.add_argument("--out", default="experiments/ktr/_run")
+    ap.add_argument("--stage", default="all", choices=["all", "freeze", "hpo", "finals", "report"])
+    ap.add_argument("--devices", default="cuda:0,cuda:1")
+    ap.add_argument("--slots", type=int, default=4, help="concurrent runs per device")
+    ap.add_argument("--mc-steps", type=int, default=10_000_000)
+    args = ap.parse_args()
+    os.makedirs(args.out, exist_ok=True)
+    devices = args.devices.split(",")
+
+    spec_paths = stage_freeze(args.out, args.mc_steps)
+    if args.stage in ("all", "hpo", "finals"):
+        sel_path = os.path.join(args.out, "selected_lr.json")
+        if args.stage in ("all", "hpo"):
+            sel = stage_hpo(args.out, spec_paths[0], devices, args.slots)
+        else:
+            with open(sel_path) as f:
+                sel = json.load(f)
+        if args.stage in ("all", "finals"):
+            stage_finals(args.out, spec_paths, sel, devices, args.slots)
+    if args.stage in ("all", "report"):
+        stage_report(args.out, spec_paths)
+
+
+if __name__ == "__main__":
+    main()
