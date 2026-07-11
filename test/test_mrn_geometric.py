@@ -5,7 +5,8 @@ The fused branch's equivalence tests (test_mrn_fused.py) cover only the default
 LINEAR ladder. These guard the GEOMETRIC schedule (r_i = 2^-i) end-to-end: that
 it drives the *fused update buffers* (not merely the human-readable record), that
 fused==loop and precompute==in-loop still hold for a geometric model, that xavier
-memory init takes effect, and that the ratio buffers stay out of the state_dict.
+memory init takes effect, and that the ratio buffers are persistent so a trained
+schedule travels with the checkpoint (while pre-feature checkpoints still load).
 
 Motivated by the kernel-vs-ACF analytic: the shipped linear K=4 ladder is blind
 past lag ~11 while ETTh1's autocorrelation mass lives at lags >10 (daily=24).
@@ -172,6 +173,36 @@ def test_pre_feature_checkpoint_loads_strict():
     assert torch.allclose(
         fresh.cell.memory_banks["0"]._ratios.view(-1), linear, atol=1e-6
     ), "constructed linear schedule must survive a pre-feature load"
+
+
+def test_partial_state_dict_rederives_views_from_record():
+    """Hardening (Fable finding 2): a hand-filtered dict carrying layer_link_ratios
+    but NOT the derived [1,K,1] views must not desync. The views are re-derived from
+    the record on load, so the fused update (which reads _ratios) runs the schedule
+    the record claims -- never the built model's linear default -- and the dropped
+    keys are not reported missing."""
+    geo_sd = _build_geo().state_dict()
+    want = torch.tensor(_geom(8))
+    # Drop only the derived views (leading dot excludes layer_link_ratios, which
+    # also ends in "_ratios"); keep the human-readable geometric record.
+    partial = {
+        k: v for k, v in geo_sd.items()
+        if not (k.endswith("._ratios") or k.endswith("._one_minus_ratios"))
+    }
+    assert any(k.endswith(".layer_link_ratios") for k in partial), "precondition"
+    assert not any(k.endswith("._ratios") for k in partial), "precondition"
+
+    torch.manual_seed(4)  # different weights, DEFAULT (linear) schedule
+    linear_built = MRN(nn_structure=[1, 21, 96], memory_structure=[8, 8], device=CPU)
+    result = linear_built.load_state_dict(partial, strict=False)
+
+    assert result.missing_keys == [], "dropped view keys must be tolerated"
+    assert result.unexpected_keys == []
+    for bank in linear_built.cell.memory_banks.values():
+        assert torch.allclose(bank.layer_link_ratios, want, atol=1e-6)
+        # re-derived to match the record, NOT left at the linear default
+        assert torch.allclose(bank._ratios.view(-1), want, atol=1e-6)
+        assert torch.allclose(bank._one_minus_ratios.view(-1), 1.0 - want, atol=1e-6)
 
 
 def test_memory_ratios_helper():

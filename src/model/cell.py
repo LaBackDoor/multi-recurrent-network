@@ -329,6 +329,19 @@ class MemoryBank(nn.Module):
             key = prefix + name
             if key in missing_keys:
                 missing_keys.remove(key)
+        # Re-derive the [1, K, 1] views from layer_link_ratios (the persisted
+        # source of truth) so a partial or hand-edited state_dict can never leave
+        # _ratios / _one_minus_ratios desynced from it. The fused update reads
+        # _ratios, so a silent desync would run the wrong schedule while the
+        # human-readable record still showed the intended one. A size-mismatched
+        # load leaves layer_link_ratios at its constructed value (super() routes
+        # the mismatch to error_msgs and skips the copy), so the views stay
+        # self-consistent here while the mismatch still raises upstream.
+        if self.num_items:
+            with torch.no_grad():
+                r = self.layer_link_ratios
+                self._ratios.copy_(r.view(1, -1, 1))
+                self._one_minus_ratios.copy_((1.0 - r).view(1, -1, 1))
 
 
 class MRNCell(nn.Module):
