@@ -34,7 +34,7 @@ def _result_path(results_dir: str, run_id: str) -> str:
     return os.path.join(results_dir, f"{run_id}.json")
 
 
-def _is_done(results_dir: str, cfg: dict) -> bool:
+def _is_done(results_dir: str, cfg: dict, done_key: str = "test_mse") -> bool:
     """True only if a valid, matching result JSON already exists."""
     path = _result_path(results_dir, cfg["run_id"])
     if not os.path.exists(path):
@@ -42,12 +42,13 @@ def _is_done(results_dir: str, cfg: dict) -> bool:
     try:
         with open(path) as f:
             r = json.load(f)
-        return r.get("run_id") == cfg["run_id"] and "test_mse" in r
+        return r.get("run_id") == cfg["run_id"] and done_key in r
     except Exception:
         return False
 
 
-def _launch(cfg: dict, results_dir: str, log_lock, log_path: str) -> bool:
+def _launch(cfg: dict, results_dir: str, log_lock, log_path: str,
+            runner_module: str = "bench.runner", done_key: str = "test_mse") -> bool:
     cvd, child_device = _child_env_and_device(cfg["device"])
     child_cfg = dict(cfg)
     child_cfg["device"] = child_device
@@ -65,12 +66,12 @@ def _launch(cfg: dict, results_dir: str, log_lock, log_path: str) -> bool:
 
     t0 = time.time()
     proc = subprocess.run(
-        [sys.executable, "-m", "bench.runner", "--config", cfg_path,
+        [sys.executable, "-m", runner_module, "--config", cfg_path,
          "--results-dir", results_dir],
         env=env, capture_output=True, text=True,
     )
     dt = time.time() - t0
-    ok = proc.returncode == 0 and _is_done(results_dir, cfg)
+    ok = proc.returncode == 0 and _is_done(results_dir, cfg, done_key)
     with log_lock:
         with open(log_path, "a") as f:
             f.write(
@@ -91,6 +92,8 @@ def run_matrix(
     results_dir: str,
     device_slots: dict,
     log_path: Optional[str] = None,
+    runner_module: str = "bench.runner",
+    done_key: str = "test_mse",
 ) -> dict:
     """Run ``configs`` across devices with per-device concurrency caps.
 
@@ -110,13 +113,13 @@ def run_matrix(
         log_path = os.path.join(os.path.dirname(results_dir.rstrip("/")) or ".", "orchestrate.log")
     log_lock = threading.Lock()
     sems = {dev: threading.Semaphore(n) for dev, n in device_slots.items()}
-    pending = [c for c in configs if not _is_done(results_dir, c)]
+    pending = [c for c in configs if not _is_done(results_dir, c, done_key)]
 
     def worker(cfg):
         if cfg["device"] not in sems:
             raise ValueError(f"config {cfg['run_id']} device {cfg['device']!r} not in device_slots")
         with sems[cfg["device"]]:
-            return _launch(cfg, results_dir, log_lock, log_path)
+            return _launch(cfg, results_dir, log_lock, log_path, runner_module, done_key)
 
     total_slots = max(1, sum(device_slots.values()))
     results = {}

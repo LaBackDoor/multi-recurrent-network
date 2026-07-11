@@ -1,0 +1,103 @@
+"""KT-R instance freezing + run-config generation (spec §2, §4, §6).
+
+Instances are frozen once (10M MC) and shared by every run. Widths are param-matched
+per tier with a HARD cap; the run matrix is Gate M (8 models x 3 instances x 5 seeds
+at tier-S) + Gate K (MR-KAN, MRN+MLP at tier-M) + copy control + coverage sweep.
+"""
+
+from __future__ import annotations
+
+import json
+import os
+from typing import Callable, Dict, List
+
+from bench.data.synth_integrator import draw_instance, save_instance
+from bench.models import count_params
+from bench.models.baselines import build_gru, build_ktr_mrn, build_lstm
+
+#: Pre-registration tag used as the SHA-seed surrogate (freeze uses the real commit).
+PREREG_TAG = "kt-r-prereg-v1"
+N_INSTANCES = 3
+SEEDS = [42, 0, 1, 2, 3]
+SELECT_SEED = 7  # held-out HPO-selection seed, not in finals
+
+CLAIMANTS = ["mrn_geom", "mrn_mlp_geom", "mrkan_geom"]
+GATE_BASELINES = ["gru", "lstm", "esn"]
+STRUCTURAL = ["tcn", "window_linear"]
+GATE_M_MODELS = CLAIMANTS + GATE_BASELINES + STRUCTURAL
+GATE_K_MODELS = ["mrkan_geom", "mrn_mlp_geom"]
+
+TIER_S = 5000
+TIER_M = 17000
+CAP_FRAC = 0.10  # +-10% band; hard cap = target*(1+CAP_FRAC)
+
+
+def freeze_instances(out_dir: str, *, tag: str = PREREG_TAG, n: int = N_INSTANCES,
+                     mc_steps: int = 10_000_000) -> List[str]:
+    """Freeze n instances to <out_dir>/inst{i}.npz and return their paths."""
+    os.makedirs(out_dir, exist_ok=True)
+    paths = []
+    for i in range(n):
+        spec = draw_instance(tag, i, estimate=True, mc_steps=mc_steps)
+        p = os.path.join(out_dir, f"inst{i}.npz")
+        save_instance(spec, p)
+        paths.append(p)
+    return paths
+
+
+def match_width(build_fn: Callable[[int], object], target: int, candidates: List[int]) -> int:
+    """Return the candidate width whose model is closest to `target` params within the
+    hard cap (target*(1+CAP_FRAC)); never exceed the cap (KT-1's champion drifted +20%)."""
+    cap = target * (1 + CAP_FRAC)
+    best_w, best_gap = None, None
+    for w in candidates:
+        n = count_params(build_fn(w))
+        if n > cap:
+            continue
+        gap = abs(n - target)
+        if best_gap is None or gap < best_gap:
+            best_w, best_gap = w, gap
+    if best_w is None:  # all over cap -> take the smallest
+        best_w = min(candidates, key=lambda w: count_params(build_fn(w)))
+    return best_w
+
+
+def tier_S_widths(D: int = 8, K: int = 12) -> Dict[str, dict]:
+    """Param-matched tier-S hyperparameters (MR-KAN/MLP require T3 wiring; filled by
+    the caller after import succeeds)."""
+    mrn_h = match_width(lambda h: build_ktr_mrn(D, [h], K), TIER_S, list(range(8, 30)))
+    gru_h = match_width(lambda h: build_gru(D, h), TIER_S, list(range(20, 60)))
+    lstm_h = match_width(lambda h: build_lstm(D, h), TIER_S, list(range(18, 50)))
+    return {
+        "mrn_geom": {"hidden": [mrn_h], "K": K},
+        "gru": {"hidden": gru_h}, "lstm": {"hidden": lstm_h},
+        "esn": {"reservoir": 160},  # state-matched to the mechanism (Fable: ~156-161)
+        "tcn": {"channels": 16, "layers": 5},
+        "window_linear": {"L": 625},
+    }
+
+
+def gen_configs(spec_paths: List[str], widths: Dict[str, dict], train_cfg: dict,
+                models: List[str], seeds: List[int], tier: str) -> List[dict]:
+    """Cartesian product model x instance x seed -> run configs."""
+    configs = []
+    for model in models:
+        for inst, sp in enumerate(spec_paths):
+            for seed in seeds:
+                cfg = dict(train_cfg)
+                cfg.update(widths.get(model, {}))
+                cfg.update(run_id=f"{tier}_{model}_i{inst}_s{seed}", model=model,
+                           instance_idx=inst, seed=seed, spec_path=sp, tier=tier)
+                configs.append(cfg)
+    return configs
+
+
+def write_configs(configs: List[dict], out_dir: str) -> List[str]:
+    os.makedirs(out_dir, exist_ok=True)
+    paths = []
+    for c in configs:
+        p = os.path.join(out_dir, f"{c['run_id']}.json")
+        with open(p, "w") as f:
+            json.dump(c, f)
+        paths.append(p)
+    return paths
