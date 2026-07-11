@@ -103,12 +103,32 @@ def build_ktr_mrkan(
     return CoreStateful(core)
 
 
+def _mlp_fused_compute_context(self, memory, target_layer):
+    """Bank.compute_context override for MLPEdge banks: batched (fused) MLP context.
+
+    The stock fused path stacks KAN spline weights, so it can't run MLPEdges; this
+    routes multi-item MLP banks through ``fused_mlp_context`` (numerically exact,
+    ~3-4x fewer kernel launches) while keeping the per-item modules as the source of
+    truth. Bound per-instance so it survives .to()/state_dict/load_state_dict."""
+    from bench.models.edges import fused_mlp_context
+    per_item = self.memory_kans[str(target_layer)]
+    if self.num_items == 0:
+        return torch.zeros(memory.shape[0], self.target_layer_sizes[target_layer],
+                           device=memory.device, dtype=memory.dtype)
+    if self.num_items == 1:
+        return per_item[0](memory[:, 0, :])
+    return fused_mlp_context(per_item, memory)
+
+
 def build_ktr_mrn_mlp_mem(
     D: int, hidden: List[int], K: int, *, mlp_hidden: int,
-    grid_size: int = 3, rate_schedule: str = "geometric",
+    grid_size: int = 3, rate_schedule: str = "geometric", fused_mlp: bool = True,
     device: Optional[torch.device] = None,
 ) -> CoreStateful:
-    """Same-locus MLP-readout control on the identical geometric memory."""
+    """Same-locus MLP-readout control on the identical geometric memory. ``fused_mlp``
+    (default True) batches the K per-item MLP memory edges -- MR-KAN already runs fused,
+    so this brings the control to matched scheduling (and ~3x speed)."""
+    import types
     device = device or torch.device("cpu")
     core = MRKAN(
         nn_structure=[D] + list(hidden) + [1],
@@ -123,7 +143,9 @@ def build_ktr_mrn_mlp_mem(
             for i in range(len(per_item)):
                 per_item[i] = MLPEdge(bank.layer_size, out_features, mlp_hidden,
                                       use_layernorm=(bank.layer_size > 1))
-        bank.use_fused_context = False
+        bank.use_fused_context = False  # the KAN spline-stack fused path can't run MLPEdges
+        if fused_mlp:
+            bank.compute_context = types.MethodType(_mlp_fused_compute_context, bank)
     core.to(device)
     return CoreStateful(core)
 
