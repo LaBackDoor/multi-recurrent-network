@@ -23,10 +23,10 @@ from typing import Dict, List
 
 import numpy as np
 
-from bench.data.synth_integrator import load_instance
+from bench.data.synth_integrator import draw_copy_instance, load_instance, save_instance
 from bench.orchestrate import run_matrix
 from experiments.ktr.config import (
-    GATE_K_MODELS, GATE_M_MODELS, N_INSTANCES, SEEDS, SELECT_SEED,
+    GATE_K_MODELS, GATE_M_MODELS, N_INSTANCES, PREREG_TAG, SEEDS, SELECT_SEED,
     freeze_instances, gen_configs, tier_M_widths, tier_S_widths,
 )
 from experiments.ktr.report import render_report
@@ -49,6 +49,15 @@ LR_GRID = {
     "tcn": [0.001, 0.003, 0.01], "window_linear": [0.001, 0.003, 0.01],
 }
 WINDOW_EXTRA = {"batch": 512}  # window models train on shuffled minibatches
+
+# Copy control (spec §4.5): D=1, y_t = x_{t-64}. Pre-registered PREDICTION: the EMA
+# mechanism (MR-KAN/MRN) LOSES to GRU -- exact delay is outside the fading-memory span.
+COPY_REGIME = dict(
+    segment=256, n_val_seq=8, val_len=6_000, val_burn_in=500,
+    n_test_seq=64, test_len=6_000, burn_in=1_000,
+    train_len=300_000, n_streams=48, max_epochs=50, patience=10, lr=0.01,
+)
+COPY_MODELS = ["mrkan_geom", "mrn_geom", "gru"]
 
 
 def _assign_devices(configs: List[dict], devices: List[str]) -> None:
@@ -150,6 +159,46 @@ def stage_finals(out: str, spec_paths: List[str], sel: Dict[str, Dict[str, float
                runner_module="bench.ktr_run", done_key="mean_enmse")
 
 
+def stage_copy(out: str, devices: List[str], slots: int) -> None:
+    """Run the pre-registered copy control (mechanism predicted to lose to GRU)."""
+    inst_dir = os.path.join(out, "instances")
+    os.makedirs(inst_dir, exist_ok=True)
+    cpath = os.path.join(inst_dir, "copy.npz")
+    if not os.path.exists(cpath):
+        save_instance(draw_copy_instance(PREREG_TAG, 0, lag=64, D=1), cpath)
+    wS = tier_S_widths()
+    cfgs = []
+    for model in COPY_MODELS:
+        cfg = dict(COPY_REGIME)
+        cfg.update(wS.get(model, {}))
+        cfg.update(run_id=f"copy_{model}", model=model, instance_idx=0, seed=0,
+                   spec_path=cpath, tier="copy")
+        cfgs.append(cfg)
+    _assign_devices(cfgs, devices)
+    print(f"[copy] {len(cfgs)} runs (D=1, lag=64): {COPY_MODELS}")
+    run_matrix(cfgs, os.path.join(out, "results"), {d: slots for d in devices},
+               log_path=os.path.join(out, "orchestrate.log"),
+               runner_module="bench.ktr_run", done_key="mean_enmse")
+
+
+def _copy_summary(results_dir: str) -> str:
+    """Format the copy-control result: pre-registered as mechanism-loses-to-GRU."""
+    vals = {}
+    for model in COPY_MODELS:
+        p = os.path.join(results_dir, f"copy_{model}.json")
+        if os.path.exists(p):
+            with open(p) as f:
+                vals[model] = json.load(f)["mean_enmse"]
+    if not vals:
+        return "not run"
+    parts = ", ".join(f"{m}={v:.3f}" for m, v in vals.items())
+    mech = min((vals[m] for m in ("mrkan_geom", "mrn_geom") if m in vals), default=float("nan"))
+    gru = vals.get("gru", float("nan"))
+    verdict = ("prediction HOLDS (mechanism loses to GRU)" if mech > gru + 0.05
+               else "prediction VIOLATED (mechanism matches/beats GRU on copy)")
+    return f"eNMSE {parts} -> {verdict}"
+
+
 def _load_tier(results_dir: str, tier: str):
     """Load {run_id -> (res, per_seq)} for one tier (report expects this shape)."""
     out = {}
@@ -171,7 +220,8 @@ def stage_report(out: str, spec_paths: List[str]) -> str:
         floors[i] = load_instance(p).floor_window_optimal
     tierS = _load_tier(results_dir, "S")
     tierM = _load_tier(results_dir, "M")
-    md = render_report(tierS, tierM, list(range(N_INSTANCES)), floors)
+    md = render_report(tierS, tierM, list(range(N_INSTANCES)), floors,
+                       copy_control=_copy_summary(results_dir))
     path = os.path.join(out, "report.md")
     with open(path, "w") as f:
         f.write(md)
@@ -182,7 +232,8 @@ def stage_report(out: str, spec_paths: List[str]) -> str:
 def main() -> None:
     ap = argparse.ArgumentParser(description="Run the KT-R experiment matrix.")
     ap.add_argument("--out", default="experiments/ktr/_run")
-    ap.add_argument("--stage", default="all", choices=["all", "freeze", "hpo", "finals", "report"])
+    ap.add_argument("--stage", default="all",
+                    choices=["all", "freeze", "hpo", "finals", "copy", "report"])
     ap.add_argument("--devices", default="cuda:0,cuda:1")
     ap.add_argument("--slots", type=int, default=4, help="concurrent runs per device")
     ap.add_argument("--mc-steps", type=int, default=10_000_000)
@@ -200,6 +251,8 @@ def main() -> None:
                 sel = json.load(f)
         if args.stage in ("all", "finals"):
             stage_finals(args.out, spec_paths, sel, devices, args.slots)
+    if args.stage in ("all", "copy"):
+        stage_copy(args.out, devices, args.slots)
     if args.stage in ("all", "report"):
         stage_report(args.out, spec_paths)
 
