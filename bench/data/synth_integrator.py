@@ -43,6 +43,11 @@ L_DEFAULT = 625  # affordable window at tier-S, D=8
 TAU_RANGES = ((2.0, 16.0), (32.0, 256.0), (1250.0, 1680.0))
 OFF_POLE_OCT = 0.3  # min octave distance from any ladder pole (spec §4.2)
 MIN_RATIO = 4.0  # min ratio between consecutive truth timescales
+# Max alpha^(2L) for every truth EMA EXCEPT the slowest: their tails must decay
+# within the window L so the window-optimal floor is the true Bayes finite-window
+# predictor E[f|window], not a loose upper bound (spec §4.4; Fable review Q2). Shared
+# by the tau-draw rejection and the estimate_constants guard so they cannot disagree.
+WINDOW_TAIL_TOL = 1e-3
 
 
 def ladder_pole_timescales(K: int = K_LADDER) -> List[float]:
@@ -75,14 +80,26 @@ def _draw_taus(
     off_pole_oct: float,
     min_ratio: float,
     max_tries: int = 100000,
+    window_L: Optional[int] = None,
 ) -> List[float]:
-    """Log-uniform draw per range, resampled until (a) consecutive ratios >= min_ratio
-    and (b) every tau is >= off_pole_oct octaves from the nearest ladder pole."""
+    """Log-uniform draw per range, resampled until (a) consecutive ratios >= min_ratio,
+    (b) every tau is >= off_pole_oct octaves from the nearest ladder pole, and (c) if
+    window_L is set, every tau EXCEPT the slowest decays within the window
+    (alpha^(2L) < WINDOW_TAIL_TOL) so the window-optimal floor stays the true Bayes
+    finite-window predictor. Clause (c) mirrors the estimate_constants guard exactly
+    (same alpha = exp(-1/tau) arithmetic), so an accepted draw always clears the assert.
+    Without it a fresh-seed draw can land tau in the invalid tail of a range and crash
+    estimate_constants -- which is precisely what killed the coverage stage."""
     for _ in range(max_tries):
         taus = [float(np.exp(rng.uniform(math.log(lo), math.log(hi)))) for lo, hi in ranges]
         if any(taus[j + 1] / taus[j] < min_ratio for j in range(len(taus) - 1)):
             continue
         if any(_min_octave_to_pole(t, poles) < off_pole_oct for t in taus):
+            continue
+        if window_L is not None and any(
+            math.exp(-1.0 / taus[j]) ** (2 * window_L) >= WINDOW_TAIL_TOL
+            for j in range(len(taus) - 1)
+        ):
             continue
         return taus
     raise RuntimeError("could not satisfy tau constraints; widen the ranges")
@@ -144,7 +161,7 @@ def draw_instance(
     """Draw a deterministic integrator instance; optionally freeze its constants."""
     rng = np.random.default_rng(_seed(commit_sha, instance_idx))
     poles = ladder_pole_timescales(K_ladder)
-    taus = _draw_taus(rng, ranges, poles, OFF_POLE_OCT, MIN_RATIO)
+    taus = _draw_taus(rng, ranges, poles, OFF_POLE_OCT, MIN_RATIO, window_L=L)
     alphas = [math.exp(-1.0 / t) for t in taus]
     norms = [math.sqrt((1.0 - a) / (1.0 + a)) for a in alphas]
     mix = rng.standard_normal((K_TRUTH, D))
@@ -243,7 +260,8 @@ def estimate_constants(
     # and the sole unpredictable term is u1*tail3. Guard it: if a TAU_RANGES edit made
     # the fast/mid tails non-negligible, yhat_opt would silently become a loose upper
     # bound instead of the Bayes finite-window predictor (Fable review Q2).
-    assert spec.alphas[0] ** (2 * spec.L) < 1e-3 and spec.alphas[1] ** (2 * spec.L) < 1e-3, (
+    assert (spec.alphas[0] ** (2 * spec.L) < WINDOW_TAIL_TOL
+            and spec.alphas[1] ** (2 * spec.L) < WINDOW_TAIL_TOL), (
         "tau_1/tau_2 tails non-negligible vs L: window-optimal floor is a loose upper "
         "bound, not E[f|window]; shrink tau_1/tau_2 or raise L"
     )
