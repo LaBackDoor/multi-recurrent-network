@@ -38,13 +38,17 @@ from experiments.ktr.report import render_report
 # Finals train regime (large-batch; tuned from the convergence pilots).        #
 # --------------------------------------------------------------------------- #
 # Large-batch stateful TBPTT: the forward is a Python timestep loop, so ms/step is flat
-# in batch and a wide batch buys gradient quality at ~constant wall. At n_streams=96 the
-# champion mrn_geom converges to eNMSE ~0.075-0.084 across the three instances -- ~3x
-# under the competence bars (0.244/0.195/0.250) and >0.06 below the binding chrono-GRU --
-# so Gate M passes decisively (verified on the full 135-run tier-S matrix, not a pilot).
-# train_len 700k / n_streams 96 -> stream ~7.3k warms tau3<=1680 (~4.3x, 98.6%). All
-# trained models share the SAME 80-epoch cap (symmetric budget); patience=18 early-stops
-# the fast-saturating mechanism while leaving the chrono-RNN baselines room to descend.
+# in batch and a wide batch buys gradient quality at ~constant wall.
+# WARNING (supervisor ruling, 2026-07-12): this 80-epoch REGIME's apparent "Gate M pass"
+# is WITHDRAWN as a differential-undertraining artifact -- at 80 epochs the chrono-GRU/LSTM
+# baselines are undertrained, inflating the champion margin past the >=0.05 bar; at
+# convergence (600ep, `_convA`) the margin erodes to <0.05 on 0/3 instances and Gate M
+# FAILS. The surviving positive claim is SAMPLE EFFICIENCY (~4x fewer gradient updates to
+# near-Bayes), NOT capability -- see experiments/RESULTS_SYNTHESIS.md (Result 2b) and the
+# reach-aware learning-curve study (lcurve_run.py / lrsweep_run.py / lcurve_analysis.py).
+# This REGIME is retained only for the HPO/copy/coverage stages; the convergence and
+# learning-curve runners override max_epochs/patience.
+# train_len 700k / n_streams 96 -> stream ~7.3k warms tau3<=1680 (~4.3x, 98.6%).
 # Val is batched (48 seqs, selection-only, 3-tau burn-in); test keeps the frozen
 # 256-seq / 8k-burn-in protocol.
 REGIME = dict(
@@ -55,10 +59,9 @@ REGIME = dict(
     n_val_seq=48, val_len=6_000, val_burn_in=3_500,
     n_test_seq=256, test_len=12_000, burn_in=8_000,   # >=256 seqs for paired-t (spec §7)
     train_len=700_000, n_streams=96,
-    # 80 epochs (not 50): the chrono-RNN baselines are still descending toward the
-    # window-linear floor at 25-50 epochs (Fable C1, the #1 hollow-win risk) and need a
-    # fair full-training budget; patience=18 early-stops the fast-saturating mechanism so
-    # the extra epochs cost mainly the cheap cuDNN baselines.
+    # 80ep/pat18 is a SCREENING budget, NOT a convergence budget: it undertrains the
+    # cuDNN baselines and produced the withdrawn Gate-M "pass" (see warning above). The
+    # load-bearing convergence/sample-efficiency runs use 600-3000 epochs.
     max_epochs=80, patience=18,
 )
 # HPO only needs to RANK lr, not converge -> short budget (KT-1 pattern). Finals use REGIME.

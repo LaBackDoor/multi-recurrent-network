@@ -1,0 +1,15 @@
+{
+  "S": {
+    "mrn_mlp_geom": 0.01,
+    "mrn_geom": 0.02,
+    "window_linear": 0.001,
+    "lstm": 0.01,
+    "mrkan_geom": 0.005,
+    "gru": 0.005,
+    "tcn": 0.001
+  },
+  "M": {
+    "mrkan_geom": 0.005,
+    "mrn_mlp_geom": 0.01
+  }
+}

@@ -1,28 +1,38 @@
 # MR-KAN — Honest Results Synthesis (KT-R synthetic + RV real-data)
 
-**Status:** final results assembled 2026-07-12, supervisor-audited (2 independent adversarial
-reviews of KT-R gates + RV Gate R + the Gate-M convergence ruling). This document is the
+**Status:** final results assembled 2026-07-12, supervisor-audited (4 independent adversarial
+reviews: KT-R gates, RV Gate R, the Gate-M convergence ruling, and the final sample-efficiency
+sign-off by Opus + Fable — both reproduced every headline from raw JSONs). This document is the
 honest, paper-ready reckoning; it supersedes the raw auto-reports
 (`experiments/ktr/_run/report.md`, `experiments/rv/report.md`) where they disagree.
 
 ## Bottom line (one paragraph)
 
-A fixed log-spaced **multi-timescale memory** (K=12 geometric EMAs) with a **linear readout**
-is a **sample-efficient, interpretable inductive bias — not (decisively) a capability
-improvement over well-trained baselines.** On a synthetic task built to require beyond-window
-memory it reaches **near-Bayes** accuracy and converges **5–11× faster** than chrono-initialised
-GRU/LSTM (2–3× to moderate accuracy, growing to 11× to reach eNMSE 0.03) — the **quantified,
-LR-confound-controlled positive result.** But a well-trained GRU closes most of the *accuracy*
-gap (plateaus 0.025 vs 0.036, IQRs overlap; tied on 1/3 instances at 600 epochs), so the
-**pre-registered kill-gate (≥0.05 excess-NMSE margin) FAILS at convergence and its naïve
-fixed-budget "3/3 pass" is withdrawn as a differential-undertraining artifact.** On real
-volatility (Oxford-Man RV, HAR-log-roll incumbent) the mechanism **matches HAR** (the
-pre-registered linear-readout MRN is non-inferior 4/4) but **does not beat it or a generic
+A fixed log-spaced **multi-timescale memory** — geometric leaky-integrator ladders over the
+input **and** the hidden layer, fed through plain linear projections into a single **learned
+sigmoid** layer with a linear output (no learned timescales, no spline/MLP memory edges) — is a
+**sample-efficient, interpretable inductive bias: not a capability improvement over well-trained
+baselines, and not a wall-clock speedup.** (The learned hidden layer is load-bearing: a fixed
+bank + *linear* readout alone — the ESN control — floors at eNMSE ~0.69, so the near-Bayes
+accuracy is not a linear-projection artifact.) On a synthetic task built to require beyond-window
+memory it reaches **near-Bayes** accuracy (eNMSE ≤ 0.05) in a median **116 gradient-update epochs
+on all 3 instances (13/15 seed-runs)** versus **~448 (11/15)** for a param-matched chrono-GRU
+tuned to its best-reaching learning rate — a **~4× gradient-update-efficiency** advantage
+(per-instance 2.2–5.5×, direction uniform across all 3 instances; **≥2.1× under any baseline LR**,
+so not an LR-selection artifact). The edge **widens at tighter tolerances** (4.5× at 0.04; the
+mechanism reaches 0.03 in 8/15 runs vs GRU 1/15), partly a composition shift as the hard inst0
+drops out. It is **NOT an asymptotic-capability advantage**: a best-tuned GRU plateaus at 0.036,
+only **0.009–0.016 above** the mechanism's 0.025 (below the pre-registered 0.05 margin; the
+capability gate FAILS at convergence). It is **NOT a wall-clock speedup**: the un-fused Python
+recurrence is **~84× slower per epoch** than cuDNN GRU/LSTM, so at equal accuracy the mechanism
+is **~22× slower in training time** — the efficiency is in gradient updates at fixed data, not
+compute. On real volatility (Oxford-Man RV, HAR-log-roll incumbent) the mechanism **matches HAR**
+(the pre-registered linear-readout MRN is non-inferior 4/4) but **does not beat it or a generic
 GRU** (composed Gate R fails). The **KAN/spline readout is demoted throughout** (an MLP readout
 matches or beats it synthetically; the spline val-overfits on real data): *the multi-timescale
-memory does the work, not the splines.* **Honest scale: workshop / applied — "where a
-multi-timescale bias helps (sample efficiency, competence, interpretability) and where it does
-not (asymptotic capability, real-world SOTA)."**
+memory does the work, not the splines.* **Honest scale: workshop — "where a multi-timescale bias
+helps (gradient-update efficiency, competence, interpretability) and where it does not (asymptotic
+capability, wall-clock, real-world SOTA)."**
 
 ---
 
@@ -68,29 +78,48 @@ convergence speed** (right inductive bias → learns ~2–3× faster) plus a **s
 residual accuracy edge** (near-Bayes ~0.02–0.03 vs GRU ~0.04–0.07 at 600ep, significant on 2/3),
 **not an asymptotic capability separation.** A fully-converged GRU may erase the residual edge.
 
-### Result 2b (POSITIVE SPINE): sample efficiency — 5–11× faster to near-Bayes
+### Result 2b (POSITIVE SPINE): sample efficiency — ~4× fewer gradient updates to near-Bayes
 Dense per-epoch val-eNMSE learning curves (mrn_geom vs GRU/LSTM, full data, run to plateau,
 3 inst × 5 seeds; figure `experiments/ktr/sample_efficiency.png`, scripts
-`experiments/ktr/lcurve_{run,analysis}.py`). **Median epochs to first reach a target val-eNMSE**
-(epochs = gradient steps at fixed data):
+`experiments/ktr/lcurve_{run,analysis}.py`, `experiments/ktr/lrsweep_run.py`). **Two confound
+fixes vs the first pass** (supervisor-mandated): (C1) **LR handicap** — baselines swept over
+lr∈{0.005,0.01,0.02} at full budget (3000ep/pat300 = ~4× mrn's budget; `_lrsweep`), and we report
+each baseline's **best-reaching** lr (highest reach-rate at near-Bayes), which is *also* its
+best-plateau lr — the most baseline-favorable choice. (C2) **noise-dip bias** — a run "reaches"
+target T only via a **held-10** crossing (val stays ≤ T for 10 consecutive epochs), not a lucky
+single-epoch dip. **1 epoch = 29 gradient updates on byte-identical data for every model** (single
+trainer path, no architecture branch — verified), so "epochs" *are* gradient updates.
 
-| target eNMSE | mrn_geom | GRU | LSTM | speedup (GRU/mrn) |
+**Median gradient-update epochs to reach target (n = #runs of 15 that reach; GRU at best-reaching lr 0.005):**
+
+| target eNMSE | mrn_geom (n) | GRU (n) | ratio | wall-clock @ equal acc. |
 |---|---|---|---|---|
-| 0.10 | 49 | 115 | 202 | 2.3× |
-| 0.07 | 66 | 198 | 238 | 3.0× |
-| 0.05 | 91 | 448 | 602 | 4.9× |
-| 0.04 | 101 | 578 | 552 | 5.7× |
-| 0.03 | 131 | 1454 | 1028 | 11.1× |
+| 0.10 | 84 (15) | 124 (14) | 1.5× | GRU ~57× faster |
+| 0.07 | 94 (15) | 214 (13) | 2.3× | GRU ~37× faster |
+| **0.05 (near-Bayes)** | **116 (13)** | **448 (11)** | **3.9×** | GRU ~22× faster |
+| 0.04 | 130 (10) | 578 (9) | 4.5× | GRU ~19× faster |
+| 0.03 | 158 (8) | 1475 (1) | *mrn-only* | GRU 1/15 reaches |
 
-The mechanism reaches near-Bayes accuracy **5–11× faster**, and the speedup **grows as the target
-tightens** (the right inductive bias pays off most near the floor). Asymptotic plateau: mrn_geom
-**0.025** [.020,.044], GRU **0.036** [.034,.051], LSTM 0.072 — the mechanism reaches a *modestly*
-lower floor (~0.011), **but the IQRs overlap and GRU was still marginally improving at 3000
-epochs, so this residual is small and NOT claimed as a capability gap.** **Confound ruled out:**
-every LR schedule annealed to the 1e-6 floor (GRU 5000×, verified via logged `lr_history`), so
-GRU's slowness is genuine, not an lr-cutoff artifact. This is the honest, rigorous positive
-headline: a large, quantified **convergence-speed / sample-efficiency** advantage from the
-multi-timescale inductive bias.
+**Per-instance (independent unit N=3 frozen instances × 5 inits on shared per-instance data):**
+inst0 mrn 300ep/3-of-5-reach/plateau 0.048 vs GRU 1648ep/2-of-5/0.057 (5.5×, **marginal — both
+near the 0.05 line**); inst1 mrn 113/5-of-5/0.023 vs GRU 465/5-of-5/0.034 (**4.1×**); inst2 mrn
+116/5-of-5/0.019 vs GRU 250/4-of-5/0.035 (**2.2×**). **Direction is uniform across all 3
+instances** (mrn faster *and* reaches ≥ as often on each; zero reversals), so the pooled ~4× is
+not a pooling/Simpson artifact — but the per-instance range is 2.2–5.5× and the pooled 116 is *not*
+typical of inst0 (median reacher 300ep). The ≥2.1× floor holds under **any** baseline lr: even the
+GRU's *fastest* lr (0.01, median 250ep) is 2.15× slower than mrn's 116 — though that lr reaches
+near-Bayes in only 5/15, so its median is itself survivorship-optimistic while mrn's 116 is over
+13/15.
+
+**Not capability:** asymptotic plateau mrn_geom **0.025** [.020,.044], GRU **0.036** [.034,.051]
+(best-reaching lr), LSTM 0.039 — the mechanism plateaus lower on **all three** instances (by
+**0.009–0.016**; pooled ~0.011), **below the pre-registered 0.05 margin and NOT claimed as a
+capability gap** (Gate M fails at convergence). **Not wall-clock:** mrn 12.38 s/epoch vs GRU 0.15
+(un-fused Python timestep loop vs cuDNN) = **~84× slower/epoch**, so at equal near-Bayes accuracy
+the mechanism costs **~22× more training time**. **LR-cutoff confound ruled out:** every schedule
+annealed to the 1e-6 floor (verified via logged `lr_history`), so baseline slowness is genuine.
+This is the honest positive headline: a **~4× gradient-update (sample) efficiency** advantage from
+the multi-timescale inductive bias — in updates at fixed data, **not** compute, **not** asymptote.
 
 ### Result 3 (BUDGET-ROBUST): Gate K — ¬K, "KAN demoted"
 Tier-M (~18k params, matched to 1.4%): the spline (mrkan) does **not** beat the MLP-readout
@@ -142,9 +171,13 @@ does **not** sharply rediscover HAR's {1,5,22} concentration.
 **CAN claim (defensible):**
 - The synthetic task provably requires beyond-window memory (analytic window floor); the
   mechanism reaches near-Bayes there (budget-robust competence).
-- The mechanism is **significantly more sample-efficient** than chrono-GRU/LSTM on in-bias
-  tasks: **5–11× fewer epochs to near-Bayes** accuracy (2.3× to eNMSE 0.10 → 11× to 0.03),
-  LR-schedules fully annealed (not an optimisation artifact), median over 3 inst × 5 seeds.
+- The mechanism is **more gradient-update-efficient** than chrono-GRU/LSTM on in-bias tasks:
+  **~4× fewer gradient updates to near-Bayes** (116 vs ~448 epochs, median; ≥2.1× under any
+  baseline LR, 2.2–5.5× per-instance, direction uniform across all 3 instances), with a
+  best-reaching-LR baseline, held-10 crossings, and LR-schedules fully annealed. **Must be
+  stated with:** this is in *gradient updates at fixed data*, not wall-clock (the un-fused
+  recurrence is ~84×/epoch slower → ~22× more training time at equal accuracy) and not asymptote
+  (best-tuned GRU plateaus within 0.009–0.016). Evidence base is **N=3** instances (× 5 inits).
 - The **KAN/spline readout adds nothing** over a linear (or MLP) readout — synthetic (¬K) and
   real (val-overfit); the multi-timescale memory is the operative ingredient.
 - On real volatility the pre-registered linear-readout MRN is **non-inferior to HAR**.
@@ -170,7 +203,16 @@ contribution. Not an ICML/NeurIPS "mechanism wins" result.
 - Convergence experiments: `experiments/ktr/_conv` (200ep), `experiments/ktr/_convA` (600ep
   asymptote); harness `scratchpad/conv_asymptote.py`. Raw finals `experiments/ktr/_run`,
   `experiments/rv/_run` (gitignored).
-- Reviews: 2 independent adversarial supervisor passes on KT-R gates + RV Gate R + the Gate-M
-  convergence ruling (Opus; Fable 5 was monthly-spend-capped). Each reproduced headlines from
-  raw per-seq arrays before ruling; each overturned a claimed win (chrono-GRU init, RV seed-7
-  contamination, Gate-M undertraining) — the review process is load-bearing, not decorative.
+- Sample-efficiency (Result 2b): learning-curve study `experiments/ktr/_lcurve` (mrn_geom,
+  800ep/pat150, 0/15 cap-hits = converged) + LR-fairness sweep `experiments/ktr/_lrsweep`
+  (gru/lstm × {0.005,0.01,0.02} × 3 inst × 5 seeds @ 3000ep/pat300). Analysis
+  `experiments/ktr/lcurve_analysis.py` uses **held-10** crossings + **reach-aware** (anti-
+  survivorship) baseline-LR selection; figure `experiments/ktr/sample_efficiency.png`.
+- Reviews: **4** independent adversarial supervisor passes — KT-R gates, RV Gate R, the Gate-M
+  convergence ruling (Opus; Fable 5 was monthly-spend-capped earlier), and the **final
+  sample-efficiency sign-off (Opus + Fable, both reproducing every headline number from the raw
+  run JSONs and independently computing the per-instance breakdown)**. The first three each
+  overturned a claimed win (chrono-GRU init, RV seed-7 contamination, Gate-M undertraining); the
+  fourth **signed the ~4× claim conditional on wording fixes** (mechanism = learned-sigmoid layer
+  not linear-readout-alone; plateau gap 0.009–0.016; wall-clock ~22×; per-instance N=3 disclosed;
+  "≥2.1× under any LR"). The review process is load-bearing, not decorative.
