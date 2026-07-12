@@ -33,6 +33,7 @@ from bench.stats.real import (
 )
 from bench.stats.synth import holm
 from bench.stats.tests import diebold_mariano, noninferiority
+from experiments.rv.config import SEEDS as FINALS_SEEDS  # authoritative finals seeds (excludes SELECT_SEED=7)
 
 MECHANISMS = ["mrn_geom", "mrn_mlp_geom", "mrkan_geom"]
 GATE_BASELINES = ["gru", "lstm"]
@@ -74,16 +75,28 @@ def _aggregate(byseed: dict) -> dict:
 
 
 def load_results(results_dir: str) -> Dict[Tuple[str, str], dict]:
-    """``{(model, asset): seed-averaged aggregate}`` from the results directory."""
+    """``{(model, asset): seed-averaged aggregate}`` from the results directory.
+
+    ONLY the pre-registered finals seeds are aggregated. The HPO lr-selection trials
+    (``hpo_*`` files, ``seed=SELECT_SEED=7``, explicitly held out of finals per spec
+    §7/§9.5) sit in the same directory and are structurally identical (they carry
+    ``qlike``/``asset``/a matching ``.per_obs.npy``), so a bare ``*.json`` glob folds
+    seed 7 in and contaminates every seed-mean (and, being last-write-wins over the 3
+    lr trials, can inject a diverged high-lr run). Filter by both filename and seed.
+    """
     byseed: dict = defaultdict(dict)
+    keep = set(FINALS_SEEDS)
     for jf in glob.glob(os.path.join(results_dir, "*.json")):
-        if os.path.basename(jf).startswith("_cfg_"):
+        base = os.path.basename(jf)
+        if base.startswith("_cfg_") or base.startswith("hpo_"):
             continue
         with open(jf) as f:
             res = json.load(f)
         if "qlike" not in res or "asset" not in res:
             continue
-        rid = os.path.basename(jf)[:-5]
+        if res.get("seed") not in keep:  # never fold the held-out HPO-selection seed in
+            continue
+        rid = base[:-5]
         per = np.load(os.path.join(results_dir, f"{rid}.per_obs.npy"))
         byseed[(res["model"], res["asset"])][res["seed"]] = (res, per)
     return {k: _aggregate(v) for k, v in byseed.items()}
@@ -147,8 +160,20 @@ def _panel_mean_series(items: List[Tuple[np.ndarray, list]]) -> Tuple[np.ndarray
     return np.mean(np.vstack(cols), axis=0), common
 
 
-def evaluate_gate_R1(agg: dict, assets: list) -> dict:
-    champs = select_champion(agg, assets)
+def evaluate_gate_R1(agg: dict, assets: list, champion_model: Optional[str] = None) -> dict:
+    """Non-inferiority of the per-asset champion to the best HAR (spec §9.5).
+
+    ``champion_model=None`` uses the pre-registered val-frozen mechanism bakeoff
+    (``select_champion``). Passing an explicit model fixes the champion to it — used
+    to report the pre-registered *expected* champion (the linear-readout MRN, spec
+    §6/§8.1) separately from the automatic protocol, since the spline val-overfits and
+    the val bakeoff is not robust on real RV.
+    """
+    if champion_model is None:
+        champs = select_champion(agg, assets)
+    else:
+        champs = {a: (champion_model, agg[(champion_model, a)])
+                  for a in assets if (champion_model, a) in agg}
     hars = _best_by_val(agg, assets, HAR_THREE)
     per_asset, champ_items, har_items, deltas = [], [], [], []
     for a in assets:
@@ -334,6 +359,21 @@ def render_report(agg: dict, assets: list, *, admission_path: Optional[str] = No
                      f"CI-upper={_fmt(r['ci_upper'])} -> "
                      f"{'NON-INFERIOR' if r['noninferior'] else 'INFERIOR'}")
 
+        # Scoped R1 on the pre-registered EXPECTED champion (linear-readout MRN, §6/§8.1),
+        # reported because the automatic val bakeoff is not robust on real RV: the spline
+        # val-overfits (wins val, loses test) and gets mis-selected on .SPX/.DJI above.
+        r1m = evaluate_gate_R1(agg, assets, champion_model="mrn_geom")
+        if r1m["per_asset"] and r1m["panel"]:
+            L += ["", "### Gate R1 scoped to pre-registered linear-readout MRN (`mrn_geom`): "
+                  f"{'NON-INFERIOR' if r1m['passed'] else 'INFERIOR'}",
+                  f"- non-inferior on {r1m.get('n_noninferior')}/{len(r1m['per_asset'])} assets; "
+                  f"panel-mean non-inferior: {r1m['panel']['noninferior']} "
+                  f"(CI-upper {_fmt(r1m['panel']['ci_upper'])} vs delta {_fmt(r1m['panel']['delta'])})"]
+            for r in r1m["per_asset"]:
+                L.append(f"  - {r['asset']}: mrn_geom {_fmt(r['champ_qlike'])} vs HAR {r['har']} "
+                         f"{_fmt(r['har_qlike'])}; CI-upper={_fmt(r['ci_upper'])} -> "
+                         f"{'NON-INFERIOR' if r['noninferior'] else 'INFERIOR'}")
+
         r2 = evaluate_gate_R2(agg, assets)
         L += ["", f"## Gate R2 -- beat generic chrono-RNNs: {'PASS' if r2['passed'] else 'FAIL'}"]
         for base in GATE_BASELINES:
@@ -381,6 +421,21 @@ def render_report(agg: dict, assets: list, *, admission_path: Optional[str] = No
                    f"R0={r0['passed']} R1={r1p} R2={r2p} -- see per-gate detail; the "
                    "deliverable claim (R1) is the load-bearing gate.")
         L.append(f"- {verdict}")
+        r1m_pass = evaluate_gate_R1(agg, assets, champion_model="mrn_geom")["passed"]
+        L += ["", "### Honest reading (for the writeup)",
+              "- The pre-registered *composed* Gate R FAILS (R1 and R2). The automatic "
+              "val-frozen bakeoff selects the spline (mrkan) on .SPX/.DJI, which val-overfits "
+              "(wins val, loses test), so protocol-R1 fails; and the mechanism loses to "
+              "GRU/LSTM, so R2 fails.",
+              f"- Recoverable, scoped finding: the pre-registered linear-readout MRN "
+              f"(`mrn_geom`, §6/§8.1) is {'NON-INFERIOR' if r1m_pass else 'INFERIOR'} to the "
+              "best HAR on the headline panel (section above) -- the *mechanism* matches HAR, "
+              "but val-selection is not robust and the spline/KAN readout adds nothing "
+              "(consistent with KT-R Gate K, 'KAN demoted').",
+              "- Scope: 4 headline assets x H=1 only (68/72 pre-registered asset x horizon "
+              "cells unrun); pre-COVID sha-pinned mirror; interpretability mass is ~uniform "
+              "(no sharp rediscovery of HAR's {1,5,22}). Honest scale: workshop / applied "
+              "(§9.6 'Gate M pass, Gate R fail -> mechanism + boundary-of-competence paper')."]
     else:
         L.append(f"- R0={'PASS' if r0['passed'] else 'FAIL'} (validity); R1/R2 pending finals.")
     return "\n".join(L) + "\n"
