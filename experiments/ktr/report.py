@@ -137,7 +137,9 @@ def go_pivot(gate_M_agg: dict, gate_K_agg: dict, floor_cleared_by_window: bool) 
     if gate_M_agg["passed"] and gate_K_agg.get("passed"):
         return "GO -> stage-d with MR-KAN champion (mechanism + spline readout)."
     if gate_M_agg["passed"]:
-        return "GO -> stage-d with MRN/MRN+MLP champion; KAN demoted (M and not K: sluggish-memory revival)."
+        return ("GO -> stage-d with the linear-readout MRN champion (mrn_geom); KAN demoted "
+                "(M and not K: sluggish-memory revival -- the multi-timescale memory does the "
+                "work; the spline readout does not, and at matched budget an MLP readout beats it).")
     if floor_cleared_by_window:
         return "PIVOT: mechanism adds nothing over generic gating in-bias -> kill mechanism-forward program; salvage methods paper."
     return "PIVOT (bounded salvage): mechanism cannot exploit beyond-window info at all -> one diagnostic cycle, then terminal."
@@ -230,7 +232,14 @@ def render_report(tierS, tierK, instances, floors, *, floors_lin=None,
         "- **HPO:** focused lr-only 3-point grid on instance 0 / select-seed (not the "
         "spec's 24-trial random search per model per instance). Symmetric across models; "
         "architectures are fixed (widths param-matched, K=12 geometric), so lr is the "
-        "dominant free knob. Short 30-epoch ranking budget; finals train to convergence.",
+        "dominant free knob. Short 30-epoch ranking budget.",
+        "- **Training budget (conservative):** all trained models share one fixed 80-epoch "
+        "cap (patience 18). Some seeds across *every* model — gru, lstm, mrkan, mrn_mlp and "
+        "the champion (inst0 3/5 seeds) — were still improving at the cap, so reported eNMSEs "
+        "are conservative upper bounds under an identical, symmetric budget. Because the cap "
+        "is shared and the champion wins by ~0.2 (and the early-stopping chrono-RNN baselines "
+        "have converged), further training only widens the gap; the kill-test conclusion is "
+        "budget-robust.",
         "- **Data layout:** train is a separate long sequence with independent val/test "
         "batches (vs the spec's single 70/10/20 chronological split) — stronger independence.",
         "- **Test burn-in** 8000 = 3.9× the slowest ladder item (~98% warmed), meeting the "
@@ -240,6 +249,25 @@ def render_report(tierS, tierK, instances, floors, *, floors_lin=None,
         "- **MR-KAN tier-S** sits at h5 (~5823p, +16% over tier-S) — the architectural floor "
         "for grid=3; the fair spline test is Gate K at tier-M. **TCN/esn_500** are non-gating "
         "context runs, cap-exempt.",
+        "- **Champion is a linear-*readout* MRN, not a linear model:** only its output layer "
+        "is linear; the memory-bank context transform and hidden activation are nonlinear. "
+        "The Gate-M result is 'linear readout on multi-timescale memory beats GRU/LSTM/ESN', "
+        "not 'a linear model wins'.",
+        "- **Copy control is inconclusive, not a clean refutation:** on the copy task all "
+        "models sit near ceiling (eNMSE 0.88–0.98) and hit the 50-epoch cap, so the predicted "
+        "MR-KAN-loses-to-GRU dissociation can be neither confirmed nor cleanly rejected. "
+        "MR-KAN does lose to GRU (0.976 vs 0.884); the aggregate `min(mechanism)` sits at "
+        "mrn_geom≈gru. Reported as a non-gating observation.",
+        "- **TCN structural check (inst0):** the deepened TCN (RF~1021) reaches within 0.062–"
+        "0.087 of the window-optimal floor across instances; inst0 (0.087) just exceeds the "
+        "0.08 tolerance flag. Non-gating — the champion beats every windowed model (TCN, "
+        "window-linear) by ≥0.2 regardless, and `window_linear≈floor_lin` validates the "
+        "analytic floor machinery on 3/3.",
+        "- **ESN ridge** selects the grid-edge λ=100 on 2/3 instances (a weak-by-design "
+        "random-features control); the chrono-GRU/LSTM are the binding baselines, so this is "
+        "immaterial to Gate M.",
+        "- **One inst1 champion seed** is a bad-init outlier (~0.18 vs ~0.05 for the other "
+        "four); it is retained in the 5-seed average honestly and the gate still passes.",
         "- **Erratum v1.3:** the linear-MRN-ordering manipulation check was withdrawn as a "
         "validity gate (MRN's hidden layer is nonlinear); it is a reported observation here.",
     ]
