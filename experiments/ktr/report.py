@@ -157,6 +157,16 @@ def render_report(tierS, tierK, instances, floors, *, floors_lin=None,
         return f"{table[(model, i)]:.3f}±{table_ci.get((model, i), float('nan')):.3f}"
 
     lines = ["# KT-R Report", "",
+             "> **BUDGET CAVEAT (read first).** All numbers below are at the fixed 80-epoch "
+             "finals budget. A post-hoc convergence audit (200ep + 600ep asymptote) showed this "
+             "budget materially **undertrained the GRU/LSTM baselines**, inflating the Gate-M "
+             "margin: the champion−GRU gap erodes 0.198/0.098/0.067 (80ep) -> 0.040/0.021/0.019 "
+             "(600ep, GRU still descending), so the ≥0.05 kill-margin holds on **0/3 at "
+             "convergence** and the tier-S **'Gate M PASS 3/3' below is WITHDRAWN as a "
+             "differential-undertraining artifact**. The honest result (sample-efficiency, not a "
+             "capability kill; budget-robust competence vs windowed models; KAN demoted) is in "
+             "`experiments/RESULTS_SYNTHESIS.md`. Gate K (¬K) and the windowed-floor competence "
+             "separation are budget-robust.", "",
              "## Per-instance eNMSE (seed-averaged, ±95% CI across 256 sequences; lower is better)", ""]
     header = "| model | " + " | ".join(f"inst {i}" for i in instances) + " |"
     lines += [header, "|" + "---|" * (len(instances) + 1)]
