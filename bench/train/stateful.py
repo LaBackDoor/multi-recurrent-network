@@ -132,6 +132,8 @@ def fit_stateful(
     )
     T = Xs.shape[1]
     best_val, best_state, epochs_to_best, epochs_run, bad = float("inf"), None, 0, 0, 0
+    val_hist: list = []   # per-epoch stateful val MSE (learning curve)
+    lr_hist: list = []    # per-epoch lr after scheduler.step (schedule-anneal audit)
 
     for epoch in range(max_epochs):
         epochs_run = epoch + 1
@@ -151,6 +153,8 @@ def fit_stateful(
 
         val_mse = _eval_mse(model, val_Xt, val_yt, burn_in=vbi, segment=segment, device=device)
         scheduler.step(val_mse)
+        val_hist.append(val_mse)
+        lr_hist.append(float(optimizer.param_groups[0]["lr"]))
         if val_mse < best_val - min_delta:
             best_val, epochs_to_best, bad = val_mse, epoch + 1, 0
             best_state = copy.deepcopy(model.state_dict())
@@ -166,4 +170,6 @@ def fit_stateful(
         "epochs_to_best": epochs_to_best,
         "epochs_run": epochs_run,
         "state_dict": best_state,
+        "val_mse_history": val_hist,
+        "lr_history": lr_hist,
     }

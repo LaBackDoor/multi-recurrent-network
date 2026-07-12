@@ -221,6 +221,14 @@ def run_ktr(cfg: dict, spec: InstanceSpec) -> Tuple[dict, np.ndarray]:
         "competence_bar": spec.floor_window_optimal - cfg.get("comp_margin", 0.04),
         "wall_clock_s": float(wall), "config": {k: v for k, v in cfg.items() if k != "device"},
     }
+    # Per-epoch learning curve (stateful models only): convert the val-MSE history to a
+    # val-eNMSE curve with the frozen spec constants, so convergence speed / epochs-to-target
+    # is directly comparable across models. lr_history audits the schedule anneal (Fable confound).
+    vmh = fit_res.get("val_mse_history")
+    if vmh:
+        denom = spec.var_y - spec.sigma ** 2
+        result["val_enmse_curve"] = [float((m - spec.sigma ** 2) / denom) for m in vmh]
+        result["lr_history"] = fit_res.get("lr_history")
     return result, per_seq_enmse.astype(np.float64)
 
 
