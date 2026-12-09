@@ -21,12 +21,13 @@ from dataclasses import dataclass, field
 from typing import List, Optional, Tuple
 
 import numpy as np
-from scipy.signal import lfilter
+from scipy.signal import fftconvolve, lfilter
 
 __all__ = [
     "InstanceSpec",
     "ladder_pole_timescales",
     "draw_instance",
+    "draw_instance_osc",
     "draw_copy_instance",
     "generate_sequence",
     "estimate_constants",
@@ -48,6 +49,22 @@ MIN_RATIO = 4.0  # min ratio between consecutive truth timescales
 # predictor E[f|window], not a loose upper bound (spec §4.4; Fable review Q2). Shared
 # by the tau-draw rejection and the estimate_constants guard so they cannot disagree.
 WINDOW_TAIL_TOL = 1e-3
+
+# Second family (resonator): the slow latent's oscillation period, drawn log-uniform.
+# A few oscillations fit under the tau3~[1250,1680] decay envelope, and the decay reaches
+# beyond L so the oscillation phase carries beyond-window information.
+OSC_PERIOD_RANGE = (300.0, 700.0)
+
+
+def _resonator_ir(rho: float, omega: float, n_taps: int) -> np.ndarray:
+    """Impulse response of the 2-pole resonator 1/(1 - 2*rho*cos(w) z^-1 + rho^2 z^-2).
+
+    h[k] = rho^k * sin((k+1) w) / sin(w), k=0..n_taps-1 (poles at rho*exp(+-i w)). Used
+    both to define the length-L window-truncated feature and to compute the unit-variance
+    normaliser (sqrt(sum h[k]^2) for a white unit-variance driver).
+    """
+    k = np.arange(n_taps, dtype=np.float64)
+    return (rho**k) * np.sin((k + 1.0) * omega) / math.sin(omega)
 
 
 def ladder_pole_timescales(K: int = K_LADDER) -> List[float]:
@@ -119,6 +136,15 @@ class InstanceSpec:
     L: int
     kind: str = "integrator"  # or "copy"
     lag: int = 0  # copy task only
+    # Second task family (review round 3): the SLOW beyond-window latent u3 is a damped
+    # oscillation (2-pole complex resonator) instead of a 1-pole EMA, so the truth lives
+    # OUTSIDE the mechanism's fixed EMA feature basis. u1,u2 stay window-resolved EMAs so
+    # the analytic window floor factorises exactly as in the EMA family. Default "ema"
+    # preserves the original generator bit-for-bit.
+    slow_kernel: str = "ema"  # or "resonator"
+    res_rho: float = float("nan")  # resonator pole radius = exp(-1/tau3)
+    res_omega: float = float("nan")  # resonator angular frequency = 2*pi/period
+    res_norm: float = float("nan")  # unit-variance scale for the resonator output
     # Filled by estimate_constants():
     var_f: float = float("nan")
     sigma: float = float("nan")
@@ -132,13 +158,24 @@ class InstanceSpec:
 
 
 def _emas(X: np.ndarray, spec: InstanceSpec) -> np.ndarray:
-    """Full-history unit-variance EMAs u_j: returns [n, K_truth]."""
+    """Full-history unit-variance latents u_j: returns [n, K_truth].
+
+    All EMAs, except that in the "resonator" family the slow latent (last index) is a
+    2-pole damped oscillation of its white driver instead of a 1-pole EMA.
+    """
     n = X.shape[0]
     U = np.empty((n, len(spec.taus)), dtype=np.float64)
+    slow_idx = len(spec.taus) - 1
     for j, (a, norm) in enumerate(zip(spec.alphas, spec.norms)):
         s = X @ spec.mix[j]  # [n], unit-variance white driver
-        u_raw = lfilter([1.0 - a], [1.0, -a], s)
-        U[:, j] = u_raw / norm
+        if spec.slow_kernel == "resonator" and j == slow_idx:
+            u_raw = lfilter(
+                [1.0], [1.0, -2.0 * spec.res_rho * math.cos(spec.res_omega), spec.res_rho**2], s
+            )
+            U[:, j] = u_raw / spec.res_norm
+        else:
+            u_raw = lfilter([1.0 - a], [1.0, -a], s)
+            U[:, j] = u_raw / norm
     return U
 
 
@@ -172,6 +209,49 @@ def draw_instance(
     )
     if estimate:
         estimate_constants(spec, mc_steps=mc_steps, seed=_seed(commit_sha, 10_000 + instance_idx))
+    return spec
+
+
+def draw_instance_osc(
+    commit_sha: str,
+    instance_idx: int,
+    *,
+    D: int = D_DEFAULT,
+    ranges: Tuple[Tuple[float, float], ...] = TAU_RANGES,
+    period_range: Tuple[float, float] = OSC_PERIOD_RANGE,
+    K_ladder: int = K_LADDER,
+    L: int = L_DEFAULT,
+    estimate: bool = True,
+    mc_steps: int = 10_000_000,
+) -> InstanceSpec:
+    """Second task family: the slow latent u3 is a damped OSCILLATION, not an EMA.
+
+    Identical to ``draw_instance`` for u1,u2 (window-resolved EMAs) and the target form
+    ``f = u1*u3 + tanh(2 u2)``; the only change is that u3 is a 2-pole resonator (poles at
+    ``rho*exp(+-i*omega)``, ``rho = exp(-1/tau3)`` with tau3 beyond the window, ``omega =
+    2*pi/period``). The truth therefore lies outside the mechanism's fixed EMA feature
+    basis, testing whether the update-efficiency advantage is a property of the bias or of
+    the EMA-shaped generator. The window floor factorises exactly as in the EMA family
+    because u1,u2 are window-resolved and the driver is white.
+    """
+    rng = np.random.default_rng(_seed(commit_sha, instance_idx))
+    poles = ladder_pole_timescales(K_ladder)
+    taus = _draw_taus(rng, ranges, poles, OFF_POLE_OCT, MIN_RATIO, window_L=L)
+    alphas = [math.exp(-1.0 / t) for t in taus]
+    norms = [math.sqrt((1.0 - a) / (1.0 + a)) for a in alphas]
+    mix = rng.standard_normal((K_TRUTH, D))
+    mix /= np.linalg.norm(mix, axis=1, keepdims=True)
+    period = float(np.exp(rng.uniform(math.log(period_range[0]), math.log(period_range[1]))))
+    res_rho = alphas[-1]  # decay of the slowest drawn timescale (tau3), beyond the window
+    res_omega = 2.0 * math.pi / period
+    res_norm = math.sqrt(float(np.sum(_resonator_ir(res_rho, res_omega, 40000) ** 2)))
+    spec = InstanceSpec(
+        commit_sha=commit_sha, instance_idx=instance_idx, D=D,
+        taus=taus, alphas=alphas, norms=norms, mix=mix, L=L,
+        slow_kernel="resonator", res_rho=res_rho, res_omega=res_omega, res_norm=res_norm,
+    )
+    if estimate:
+        estimate_constants(spec, mc_steps=mc_steps, seed=_seed(commit_sha, 20_000 + instance_idx))
     return spec
 
 
@@ -220,12 +300,22 @@ def _truncated_emas(X: np.ndarray, spec: InstanceSpec) -> np.ndarray:
     n = X.shape[0]
     U = np.empty((n, len(spec.taus)), dtype=np.float64)
     L = spec.L
+    slow_idx = len(spec.taus) - 1
     for j, (a, norm) in enumerate(zip(spec.alphas, spec.norms)):
         s = X @ spec.mix[j]
-        u_raw = lfilter([1.0 - a], [1.0, -a], s)
-        trunc = u_raw.copy()
-        trunc[L:] = u_raw[L:] - (a**L) * u_raw[:-L]
-        U[:, j] = trunc / norm
+        if spec.slow_kernel == "resonator" and j == slow_idx:
+            # Best length-L window feature for the resonator = its impulse response
+            # truncated to L taps, convolved with the (white) driver. For white input
+            # the truncated and beyond-window parts are uncorrelated, so this is the
+            # Bayes window predictor of u3, exactly as u_raw - a^L u_{raw,t-L} is for an EMA.
+            h = _resonator_ir(spec.res_rho, spec.res_omega, L)
+            trunc = fftconvolve(s, h)[:n]
+            U[:, j] = trunc / spec.res_norm
+        else:
+            u_raw = lfilter([1.0 - a], [1.0, -a], s)
+            trunc = u_raw.copy()
+            trunc[L:] = u_raw[L:] - (a**L) * u_raw[:-L]
+            U[:, j] = trunc / norm
     return U
 
 
@@ -311,6 +401,8 @@ def save_instance(spec: InstanceSpec, path: str) -> None:
         kind=spec.kind, lag=spec.lag, var_f=spec.var_f, sigma=spec.sigma, var_y=spec.var_y,
         floor_window_optimal=spec.floor_window_optimal,
         floor_window_linear=spec.floor_window_linear,
+        slow_kernel=spec.slow_kernel, res_rho=spec.res_rho, res_omega=spec.res_omega,
+        res_norm=spec.res_norm,
         mc=np.array(spec.mc, dtype=object),
     )
 
@@ -321,6 +413,10 @@ def load_instance(path: str) -> InstanceSpec:
         commit_sha=str(d["commit_sha"]), instance_idx=int(d["instance_idx"]), D=int(d["D"]),
         taus=list(d["taus"]), alphas=list(d["alphas"]), norms=list(d["norms"]),
         mix=d["mix"], L=int(d["L"]), kind=str(d["kind"]), lag=int(d["lag"]),
+        slow_kernel=str(d["slow_kernel"]) if "slow_kernel" in d else "ema",
+        res_rho=float(d["res_rho"]) if "res_rho" in d else float("nan"),
+        res_omega=float(d["res_omega"]) if "res_omega" in d else float("nan"),
+        res_norm=float(d["res_norm"]) if "res_norm" in d else float("nan"),
     )
     spec.var_f = float(d["var_f"]); spec.sigma = float(d["sigma"]); spec.var_y = float(d["var_y"])
     spec.floor_window_optimal = float(d["floor_window_optimal"])

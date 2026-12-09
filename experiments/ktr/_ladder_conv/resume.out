@@ -1,0 +1,2 @@
+[ladder_conv] 20 runs (['mrn_linear', 'mrn_eqreach'] @ 800/150 x 5 inst x 2 seeds) @ 2 slots/device
+[ladder_conv] done

@@ -35,9 +35,9 @@ from bench.models.recurrent import memory_ratios
 from bench.models.mrn_mlp_mem import build_mrkan_v1, build_mrn_mlp_mem
 
 __all__ = [
-    "CoreStateful", "TorchRNNStateful", "ESN", "WindowLinear", "TCN",
+    "CoreStateful", "TorchRNNStateful", "LRUStateful", "ESN", "WindowLinear", "TCN",
     "build_ktr_mrn", "build_ktr_mrkan", "build_ktr_mrn_mlp_mem",
-    "build_gru", "build_lstm", "build_esn", "build_window_linear", "build_tcn",
+    "build_gru", "build_lstm", "build_lru", "build_esn", "build_window_linear", "build_tcn",
     "fit_esn",
 ]
 
@@ -231,6 +231,95 @@ def build_lstm(D: int, hidden: int, *, num_layers: int = 1, chrono_tmax: float =
     if chrono:
         _chrono_lstm_(rnn, chrono_tmax)
     m = TorchRNNStateful(rnn, hidden, "lstm")
+    return m.to(device or torch.device("cpu"))
+
+
+# --------------------------------------------------------------------------- #
+# Same-family neighbour: Linear Recurrent Unit (learnable diagonal linear SSM) #
+# --------------------------------------------------------------------------- #
+class LRUStateful(nn.Module):
+    """Linear Recurrent Unit (Orvieto et al. 2023): a diagonal COMPLEX linear
+    recurrence ``h_t = lam * h_{t-1} + B x_t`` with ``lam = exp(-exp(nu) + i*theta)``
+    (per-channel decay ``nu`` and phase ``theta``, both LEARNED), read out through a
+    small GELU-MLP on ``[Re h, Im h]``. This carries the same fixed-timescale prior
+    as the MRN, but LEARNS the timescales; and, being a time-invariant diagonal
+    linear recurrence, it is computed with a parallel scan (here an FFT causal
+    convolution of the driving input with the kernel ``lam^j``, plus a decayed
+    carry-in ``lam^{t+1} h_prev``) rather than a Python timestep loop -- so it is the
+    fast, learnable, same-family neighbour of the MRN. The nonlinear readout (as in
+    the LRU's GLU/MLP block) is what lets a linear-recurrence model represent the
+    task's product term, so the comparison is fair at near-Bayes accuracy.
+
+    Chrono init (default) spreads the initial decay timescales log-uniformly over
+    ``[1, chrono_tmax]``, matching the MRN ladder reach and the chrono-GRU/LSTM
+    gates, so the comparison isolates fixed-vs-learned timescales, not the prior.
+    Stateful interface (``init_state`` / ``forward_seq`` / ``detach_state``).
+    """
+
+    def __init__(self, D: int, hidden: int, *, mlp_hidden: Optional[int] = None,
+                 chrono_tmax: float = 2048.0, chrono: bool = True, freeze_decay: bool = False,
+                 real_decay: bool = False):
+        super().__init__()
+        self.hidden = hidden
+        self.freeze_decay = freeze_decay
+        R = mlp_hidden or hidden
+        if chrono:      # tau log-spaced over [1, chrono_tmax]; nu = log(1/tau) => |lam| = exp(-1/tau)
+            taus = torch.logspace(0.0, math.log10(chrono_tmax), hidden)
+            nu = torch.log(1.0 / taus)
+        else:           # LRU ring init: |lam| ~ U(0.9, 0.999)
+            nu = torch.log(-torch.log(torch.empty(hidden).uniform_(0.9, 0.999)))
+        # real_decay sets theta=0, so lam is real: the channels are pure real EMAs at the
+        # ladder timescales (no oscillation). Combined with freeze_decay this is the CLEAN
+        # fixed-real-multi-timescale-EMA bank (fixed input EMAs + learned nonlinear readout),
+        # which isolates fixing the TIMESCALES without also fixing arbitrary complex phases.
+        theta = torch.zeros(hidden) if real_decay else torch.empty(hidden).uniform_(0.0, math.pi / 10)
+        if freeze_decay:
+            # Frozen-lambda ablation: the decays (nu) and phases (theta) are held on the
+            # chrono ladder and NOT trained, so only B and the readout learn. Same
+            # architecture as the learnable LRU, one flag different -- this isolates
+            # fixed-vs-learned timescales within the identical recurrence family.
+            self.register_buffer("nu", nu)
+            self.register_buffer("theta", theta)
+        else:
+            self.nu = nn.Parameter(nu)
+            self.theta = nn.Parameter(theta)
+        self.B_re = nn.Parameter(torch.randn(hidden, D) / math.sqrt(D))
+        self.B_im = nn.Parameter(torch.randn(hidden, D) / math.sqrt(D))
+        self.norm = nn.LayerNorm(2 * hidden)
+        self.readout = nn.Sequential(nn.Linear(2 * hidden, R), nn.GELU(), nn.Linear(R, 1))
+
+    def init_state(self, batch_size: int):
+        return torch.zeros(batch_size, self.hidden, dtype=torch.cfloat, device=self.B_re.device)
+
+    def forward_seq(self, X, state):
+        lam = torch.exp(-torch.exp(self.nu) + 1j * self.theta)          # [H] complex, |lam| < 1
+        # gamma normalization (Orvieto et al. 2023): scale the input so the state
+        # variance is unit regardless of decay, without which slow channels blow up.
+        gamma = torch.sqrt(torch.clamp(1.0 - torch.exp(-2.0 * torch.exp(self.nu)), min=1e-8))  # [H]
+        Bc = gamma[:, None] * torch.complex(self.B_re, self.B_im)       # [H, D]
+        u = torch.einsum("btd,hd->bth", X.to(Bc.dtype), Bc)            # [B, T, H] driving input
+        B, T, H = u.shape
+        j = torch.arange(T, device=X.device)
+        kernel = lam[None, :] ** j[:, None]                            # [T, H], k_j = lam^j
+        L = 1
+        while L < 2 * T:                                                # linear (not circular) conv
+            L *= 2
+        conv = torch.fft.ifft(torch.fft.fft(u, n=L, dim=1)
+                              * torch.fft.fft(kernel, n=L, dim=0)[None], dim=1)[:, :T, :]
+        carry = (lam[None, :] ** (j[:, None] + 1))[None] * state[:, None, :]  # lam^{t+1} h_prev
+        h = conv + carry                                               # [B, T, H] complex
+        feat = self.norm(torch.cat([h.real, h.imag], dim=-1))         # [B, T, 2H]
+        return self.readout(feat).squeeze(-1), h[:, -1]
+
+    def detach_state(self, state):
+        return state.detach()
+
+
+def build_lru(D: int, hidden: int, *, mlp_hidden: Optional[int] = None,
+              chrono_tmax: float = 2048.0, chrono: bool = True,
+              freeze_decay: bool = False, real_decay: bool = False, device=None) -> LRUStateful:
+    m = LRUStateful(D, hidden, mlp_hidden=mlp_hidden, chrono_tmax=chrono_tmax,
+                    chrono=chrono, freeze_decay=freeze_decay, real_decay=real_decay)
     return m.to(device or torch.device("cpu"))
 
 

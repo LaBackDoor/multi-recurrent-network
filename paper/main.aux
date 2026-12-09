@@ -1,0 +1,217 @@
+\relax 
+\providecommand\hyper@newdestlabel[2]{}
+\providecommand\HyperFirstAtBeginDocument{\AtBeginDocument}
+\HyperFirstAtBeginDocument{\ifx\hyper@anchor\@undefined
+\global\let\oldcontentsline\contentsline
+\gdef\contentsline#1#2#3#4{\oldcontentsline{#1}{#2}{#3}}
+\global\let\oldnewlabel\newlabel
+\gdef\newlabel#1#2{\newlabelxx{#1}#2}
+\gdef\newlabelxx#1#2#3#4#5#6{\oldnewlabel{#1}{{#2}{#3}}}
+\AtEndDocument{\ifx\hyper@anchor\@undefined
+\let\contentsline\oldcontentsline
+\let\newlabel\oldnewlabel
+\fi}
+\fi}
+\global\let\hyper@last\relax 
+\gdef\HyperFirstAtBeginDocument#1{#1}
+\providecommand\HyField@AuxAddToFields[1]{}
+\providecommand\HyField@AuxAddToCoFields[2]{}
+\citation{leaky_rnn}
+\citation{chrono_init}
+\citation{ssm}
+\@writefile{toc}{\contentsline {section}{\numberline {1}Introduction}{2}{section.1}\protected@file@percent }
+\newlabel{sec:intro}{{1}{2}{Introduction}{section.1}{}}
+\newlabel{sec:intro@cref}{{[section][1][]1}{[1][1][]2}}
+\newlabel{rq:capability}{{1}{2}{}{researchquestion.1}{}}
+\newlabel{rq:capability@cref}{{[researchquestion][1][]1}{[1][2][]2}}
+\newlabel{rq:updateeff}{{2}{2}{}{researchquestion.2}{}}
+\newlabel{rq:updateeff@cref}{{[researchquestion][2][]2}{[1][2][]2}}
+\newlabel{rq:wallclock}{{3}{2}{}{researchquestion.3}{}}
+\newlabel{rq:wallclock@cref}{{[researchquestion][3][]3}{[1][2][]2}}
+\newlabel{rq:readout}{{4}{2}{}{researchquestion.4}{}}
+\newlabel{rq:readout@cref}{{[researchquestion][4][]4}{[1][2][]2}}
+\newlabel{rq:realdata}{{5}{2}{}{researchquestion.5}{}}
+\newlabel{rq:realdata@cref}{{[researchquestion][5][]5}{[1][2][]2}}
+\@writefile{toc}{\contentsline {section}{\numberline {2}The mechanism, its variants, and its controls}{3}{section.2}\protected@file@percent }
+\newlabel{sec:method}{{2}{3}{The mechanism, its variants, and its controls}{section.2}{}}
+\newlabel{sec:method@cref}{{[section][2][]2}{[1][3][]3}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.1}The multi-timescale memory network (MRN)}{3}{subsection.2.1}\protected@file@percent }
+\newlabel{sec:mechanism}{{2.1}{3}{The multi-timescale memory network (MRN)}{subsection.2.1}{}}
+\newlabel{sec:mechanism@cref}{{[subsection][1][2]2.1}{[1][3][]3}}
+\newlabel{eq:ema}{{1}{3}{The multi-timescale memory network (MRN)}{equation.2.1}{}}
+\newlabel{eq:ema@cref}{{[equation][1][]1}{[1][3][]3}}
+\citation{adam}
+\citation{kan}
+\citation{gru,lstm}
+\citation{chrono_init}
+\@writefile{lof}{\contentsline {figure}{\numberline {1}{\ignorespaces The multi-timescale memory network (MRN). Memory banks of $K{=}12$ leaky-integrator traces (\cref  {eq:ema}) at fixed, geometrically spaced rates $r_i = 2^{-i}$, $i = 0, \dots  , 11$, are attached to the input and to the hidden activations, spanning effective time constants from ${\approx }1$ to ${\approx }2^{11} = 2048$ steps. Each trace enters the single sigmoid hidden layer through a learned linear projection, and a linear readout produces the prediction (\cref  {eq:mrn}). Learned components: input, output, and memory-projection weights. Fixed components: the time constants. There are no other recurrent weights.}}{4}{figure.1}\protected@file@percent }
+\newlabel{fig:arch}{{1}{4}{The multi-timescale memory network (MRN). Memory banks of $K{=}12$ leaky-integrator traces (\cref {eq:ema}) at fixed, geometrically spaced rates $r_i = 2^{-i}$, $i = 0, \dots , 11$, are attached to the input and to the hidden activations, spanning effective time constants from ${\approx }1$ to ${\approx }2^{11} = 2048$ steps. Each trace enters the single sigmoid hidden layer through a learned linear projection, and a linear readout produces the prediction (\cref {eq:mrn}). Learned components: input, output, and memory-projection weights. Fixed components: the time constants. There are no other recurrent weights}{figure.1}{}}
+\newlabel{fig:arch@cref}{{[figure][1][]1}{[1][4][]4}}
+\newlabel{eq:mrn}{{2}{4}{The multi-timescale memory network (MRN)}{equation.2.2}{}}
+\newlabel{eq:mrn@cref}{{[equation][2][]2}{[1][3][]4}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.2}Readout variants: is the spline doing the work?}{4}{subsection.2.2}\protected@file@percent }
+\newlabel{sec:readouts}{{2.2}{4}{Readout variants: is the spline doing the work?}{subsection.2.2}{}}
+\newlabel{sec:readouts@cref}{{[subsection][2][2]2.2}{[1][4][]4}}
+\citation{lru}
+\citation{esn}
+\citation{tcn}
+\@writefile{toc}{\contentsline {subsection}{\numberline {2.3}Baselines}{5}{subsection.2.3}\protected@file@percent }
+\newlabel{sec:baselines}{{2.3}{5}{Baselines}{subsection.2.3}{}}
+\newlabel{sec:baselines@cref}{{[subsection][3][2]2.3}{[1][4][]5}}
+\@writefile{toc}{\contentsline {section}{\numberline {3}KT-R: a synthetic integration benchmark}{5}{section.3}\protected@file@percent }
+\newlabel{sec:ktr-setup}{{3}{5}{KT-R: a synthetic integration benchmark}{section.3}{}}
+\newlabel{sec:ktr-setup@cref}{{[section][3][]3}{[1][5][]5}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {3.1}Task construction}{5}{subsection.3.1}\protected@file@percent }
+\newlabel{sec:task}{{3.1}{5}{Task construction}{subsection.3.1}{}}
+\newlabel{sec:task@cref}{{[subsection][1][3]3.1}{[1][5][]5}}
+\newlabel{eq:task}{{3}{5}{Task construction}{equation.3.3}{}}
+\newlabel{eq:task@cref}{{[equation][3][]3}{[1][5][]5}}
+\@writefile{lof}{\contentsline {figure}{\numberline {2}{\ignorespaces KT-R task construction. The target (\cref  {eq:task}) is a nonseparable function of three unit-variance EMAs of a white $D{=}8$ input stream at hash-seeded, off-ladder time constants. The slowest truth timescale $\tau _3$ is placed beyond the largest affordable input window ($L \approx 625$) but within the memory ladder's reach (${\approx }2048$), so every length-$L$ windowed model is capped by an analytic window-optimal floor; a validity constraint keeps the two fastest EMAs recoverable within the window (tails below $10^{-3}$ at $L$), making the floor a genuine Bayes-within-window quantity.}}{6}{figure.2}\protected@file@percent }
+\newlabel{fig:task}{{2}{6}{KT-R task construction. The target (\cref {eq:task}) is a nonseparable function of three unit-variance EMAs of a white $D{=}8$ input stream at hash-seeded, off-ladder time constants. The slowest truth timescale $\tau _3$ is placed beyond the largest affordable input window ($L \approx 625$) but within the memory ladder's reach (${\approx }2048$), so every length-$L$ windowed model is capped by an analytic window-optimal floor; a validity constraint keeps the two fastest EMAs recoverable within the window (tails below $10^{-3}$ at $L$), making the floor a genuine Bayes-within-window quantity}{figure.2}{}}
+\newlabel{fig:task@cref}{{[figure][2][]2}{[1][5][]6}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {3.2}Metric: excess NMSE}{6}{subsection.3.2}\protected@file@percent }
+\newlabel{sec:metric}{{3.2}{6}{Metric: excess NMSE}{subsection.3.2}{}}
+\newlabel{sec:metric@cref}{{[subsection][2][3]3.2}{[1][5][]6}}
+\newlabel{eq:enmse}{{4}{6}{Metric: excess NMSE}{equation.3.4}{}}
+\newlabel{eq:enmse@cref}{{[equation][4][]4}{[1][5][]6}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {3.3}Protocol: the confound controls}{6}{subsection.3.3}\protected@file@percent }
+\newlabel{sec:protocol}{{3.3}{6}{Protocol: the confound controls}{subsection.3.3}{}}
+\newlabel{sec:protocol@cref}{{[subsection][3][3]3.3}{[1][6][]6}}
+\@writefile{toc}{\contentsline {section}{\numberline {4}KT-R results}{7}{section.4}\protected@file@percent }
+\newlabel{sec:ktr-results}{{4}{7}{KT-R results}{section.4}{}}
+\newlabel{sec:ktr-results@cref}{{[section][4][]4}{[1][7][]7}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.1}The task genuinely requires beyond-window memory}{7}{subsection.4.1}\protected@file@percent }
+\newlabel{sec:ktr-results-window}{{4.1}{7}{The task genuinely requires beyond-window memory}{subsection.4.1}{}}
+\newlabel{sec:ktr-results-window@cref}{{[subsection][1][4]4.1}{[1][7][]7}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.2}What the memory buys: near-Bayes accuracy in ${\sim }4\times $ fewer gradient updates}{7}{subsection.4.2}\protected@file@percent }
+\newlabel{sec:ktr-results-eff}{{4.2}{7}{What the memory buys: near-Bayes accuracy in ${\sim }4\times $ fewer gradient updates}{subsection.4.2}{}}
+\newlabel{sec:ktr-results-eff@cref}{{[subsection][2][4]4.2}{[1][7][]7}}
+\@writefile{lot}{\contentsline {table}{\numberline {1}{\ignorespaces Median gradient-update epochs to first reach a target validation eNMSE on KT-R (held-10 crossing; 1 epoch $=$ 29 gradient updates on byte-identical data for every model). $n$ $=$ number of the 50 runs (10 instances $\times $ 5 seeds) that reach the target; medians are over reaching runs. GRU{} at its best (fastest majority-reaching) learning rate (0.005). \emph  {Italicised} GRU{} medians (targets 0.04, 0.03) are over fewer than a majority ($<26/50$) of runs and are therefore survivorship-optimistic (they \emph  {understate} the mechanism's advantage). The wall-clock column converts with the measured per-epoch costs of \cref  {sec:ktr-results-clock} and shows the mechanism loses on compute even where it wins on updates.}}{8}{table.1}\protected@file@percent }
+\newlabel{tab:eff}{{1}{8}{Median gradient-update epochs to first reach a target validation eNMSE on KT-R (held-10 crossing; 1 epoch $=$ 29 gradient updates on byte-identical data for every model). $n$ $=$ number of the 50 runs (10 instances $\times $ 5 seeds) that reach the target; medians are over reaching runs. \gru {} at its best (fastest majority-reaching) learning rate (0.005). \emph {Italicised} \gru {} medians (targets 0.04, 0.03) are over fewer than a majority ($<26/50$) of runs and are therefore survivorship-optimistic (they \emph {understate} the mechanism's advantage). The wall-clock column converts with the measured per-epoch costs of \cref {sec:ktr-results-clock} and shows the mechanism loses on compute even where it wins on updates}{table.1}{}}
+\newlabel{tab:eff@cref}{{[table][1][]1}{[1][7][]8}}
+\@writefile{lof}{\contentsline {figure}{\numberline {3}{\ignorespaces KT-R learning curves: median validation eNMSE (bands: IQR) versus training epoch, pooled over 10 instances $\times $ 5 seeds, log--log axes; 1 epoch $=$ 29 gradient updates on byte-identical data for every model (the axis is epochs, not the $29\times $-larger update count). After a run early-stops, its curve is carried forward at its plateau value, so the flat right-hand tails, most visible for the mechanism (budget 800 epochs) against the baselines (budget 3000), are held plateaus rather than continued training. \texttt  {mrn\_geom}{} (lr 0.02, plateau 0.024) versus chrono-GRU{} (lr 0.005, plateau 0.041) and chrono-LSTM{} (lr 0.005, plateau 0.038), each baseline at its best learning rate, with held-10 crossings. The dashed line is the near-Bayes target ($\operatorname  {eNMSE}= 0.05$): the mechanism crosses it in a median 116 epochs versus 458 for the GRU{} (\cref  {tab:eff}), after which both plateau within ${\approx }0.017$ pooled eNMSE of each other (\cref  {sec:ktr-results-cap}).}}{8}{figure.3}\protected@file@percent }
+\newlabel{fig:curves}{{3}{8}{KT-R learning curves: median validation eNMSE (bands: IQR) versus training epoch, pooled over 10 instances $\times $ 5 seeds, log--log axes; 1 epoch $=$ 29 gradient updates on byte-identical data for every model (the axis is epochs, not the $29\times $-larger update count). After a run early-stops, its curve is carried forward at its plateau value, so the flat right-hand tails, most visible for the mechanism (budget 800 epochs) against the baselines (budget 3000), are held plateaus rather than continued training. \mrngeom {} (lr 0.02, plateau 0.024) versus \chronogru {} (lr 0.005, plateau 0.041) and \chronolstm {} (lr 0.005, plateau 0.038), each baseline at its best learning rate, with held-10 crossings. The dashed line is the near-Bayes target ($\enmse = 0.05$): the mechanism crosses it in a median 116 epochs versus 458 for the \gru {} (\cref {tab:eff}), after which both plateau within ${\approx }0.017$ pooled eNMSE of each other (\cref {sec:ktr-results-cap})}{figure.3}{}}
+\newlabel{fig:curves@cref}{{[figure][3][]3}{[1][7][]8}}
+\@writefile{lot}{\contentsline {table}{\numberline {2}{\ignorespaces Per-instance breakdown at the near-Bayes target ($\operatorname  {eNMSE}\leq 0.05$), all ten frozen instances (instances 3--9 added deterministically during revision). The independent unit is $N{=}10$ frozen instances; each row aggregates 5 initialisation seeds that share the instance's frozen data. ``Reach'' $=$ seeds attaining the target (held-10); ``plateau'' $=$ median best validation eNMSE; GRU{} at its best learning rate (0.005). Speed direction is uniform (MRN faster on every instance; reaching near-Bayes at least as often as the GRU{} on every instance), though instance 0 is marginal: both models plateau near the 0.05 line. One-sided sign test on $N{=}10$: $p \approx 0.001$ (MRN faster on 10/10; the same $p \approx 0.001$ holds against the LSTM{}, \cref  {tab:perinst-lstm}).}}{9}{table.2}\protected@file@percent }
+\newlabel{tab:perinst}{{2}{9}{Per-instance breakdown at the near-Bayes target ($\enmse \leq 0.05$), all ten frozen instances (instances 3--9 added deterministically during revision). The independent unit is $N{=}10$ frozen instances; each row aggregates 5 initialisation seeds that share the instance's frozen data. ``Reach'' $=$ seeds attaining the target (held-10); ``plateau'' $=$ median best validation eNMSE; \gru {} at its best learning rate (0.005). Speed direction is uniform (MRN faster on every instance; reaching near-Bayes at least as often as the \gru {} on every instance), though instance 0 is marginal: both models plateau near the 0.05 line. One-sided sign test on $N{=}10$: $p \approx 0.001$ (MRN faster on 10/10; the same $p \approx 0.001$ holds against the \lstm {}, \cref {tab:perinst-lstm})}{table.2}{}}
+\newlabel{tab:perinst@cref}{{[table][2][]2}{[1][9][]9}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.3}What it does not buy: a capability advantage}{11}{subsection.4.3}\protected@file@percent }
+\newlabel{sec:ktr-results-cap}{{4.3}{11}{What it does not buy: a capability advantage}{subsection.4.3}{}}
+\newlabel{sec:ktr-results-cap@cref}{{[subsection][3][4]4.3}{[1][11][]11}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.4}What it does not buy: a wall-clock advantage, in our (un-fused) implementation}{12}{subsection.4.4}\protected@file@percent }
+\newlabel{sec:ktr-results-clock}{{4.4}{12}{What it does not buy: a wall-clock advantage, in our (un-fused) implementation}{subsection.4.4}{}}
+\newlabel{sec:ktr-results-clock@cref}{{[subsection][4][4]4.4}{[1][12][]12}}
+\@writefile{lot}{\contentsline {table}{\numberline {3}{\ignorespaces Spline-versus-MLP readout comparison at the medium (${\approx }$18k-parameter) tier, both readouts trained to \emph  {convergence} (3000 epochs, patience 300). Entries are median test eNMSE over 3 seeds (instance 0) and 2 seeds (instance 1). The MLP readout is better on both instances, and the per-seed ranges do not overlap (every MLP seed plateaus below every spline seed). Both readouts reach their best within 250--390 epochs, so the spline has converged and plateaus above the MLP rather than merely optimising more slowly.}}{13}{table.3}\protected@file@percent }
+\newlabel{tab:gatek}{{3}{13}{Spline-versus-MLP readout comparison at the medium (${\approx }$18k-parameter) tier, both readouts trained to \emph {convergence} (3000 epochs, patience 300). Entries are median test eNMSE over 3 seeds (instance 0) and 2 seeds (instance 1). The MLP readout is better on both instances, and the per-seed ranges do not overlap (every MLP seed plateaus below every spline seed). Both readouts reach their best within 250--390 epochs, so the spline has converged and plateaus above the MLP rather than merely optimising more slowly}{table.3}{}}
+\newlabel{tab:gatek@cref}{{[table][3][]3}{[1][13][]13}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {4.5}Readout ablations: the spline adds nothing, the learned hidden layer is load-bearing}{13}{subsection.4.5}\protected@file@percent }
+\newlabel{sec:ktr-results-readout}{{4.5}{13}{Readout ablations: the spline adds nothing, the learned hidden layer is load-bearing}{subsection.4.5}{}}
+\newlabel{sec:ktr-results-readout@cref}{{[subsection][5][4]4.5}{[1][13][]13}}
+\citation{oxfordman}
+\citation{qlike}
+\citation{har_model}
+\@writefile{toc}{\contentsline {section}{\numberline {5}Real data: realized-volatility forecasting}{14}{section.5}\protected@file@percent }
+\newlabel{sec:rv}{{5}{14}{Real data: realized-volatility forecasting}{section.5}{}}
+\newlabel{sec:rv@cref}{{[section][5][]5}{[1][14][]14}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {5.1}Setup}{14}{subsection.5.1}\protected@file@percent }
+\newlabel{sec:rv-setup}{{5.1}{14}{Setup}{subsection.5.1}{}}
+\newlabel{sec:rv-setup@cref}{{[subsection][1][5]5.1}{[1][14][]14}}
+\@writefile{toc}{\contentsline {subsection}{\numberline {5.2}Results: parity with the incumbent, no win over the RNNs}{14}{subsection.5.2}\protected@file@percent }
+\newlabel{sec:rv-results}{{5.2}{14}{Results: parity with the incumbent, no win over the RNNs}{subsection.5.2}{}}
+\newlabel{sec:rv-results@cref}{{[subsection][2][5]5.2}{[1][14][]14}}
+\@writefile{lot}{\contentsline {table}{\numberline {4}{\ignorespaces Per-asset test QLIKE (lower is better) for next-day realized-variance forecasting at horizon $H{=}1$: mean over 5 seeds (HAR{} and persistence are deterministic). The primary model, the linear-readout MRN, is non-inferior to the HAR-log{} incumbent on 4/4 assets (the non-inferiority bound lies inside the per-asset margin $\delta $; \cref  {tab:rvstats}) but does not beat it, and it does not significantly beat the stronger generic RNN (the chrono-GRU{}); the composed real-data criterion is therefore not met. Neural-model subscripts are the across-seed standard deviation in units of $10^{-4}$ ($_{25}$ means $\pm 0.0025$); the chrono-LSTM{} and the spline carry the largest seed noise (up to $0.013$ and $0.011$, both on .DJI), which is what lets the automatic champion rule mis-select the spline (\cref  {sec:rv-results}). Per-asset significance is in \cref  {tab:rvstats}.}}{15}{table.4}\protected@file@percent }
+\newlabel{tab:rv}{{4}{15}{Per-asset test QLIKE (lower is better) for next-day realized-variance forecasting at horizon $H{=}1$: mean over 5 seeds (\har {} and persistence are deterministic). The primary model, the linear-readout MRN, is non-inferior to the \harlog {} incumbent on 4/4 assets (the non-inferiority bound lies inside the per-asset margin $\delta $; \cref {tab:rvstats}) but does not beat it, and it does not significantly beat the stronger generic RNN (the \chronogru {}); the composed real-data criterion is therefore not met. Neural-model subscripts are the across-seed standard deviation in units of $10^{-4}$ ($_{25}$ means $\pm 0.0025$); the \chronolstm {} and the spline carry the largest seed noise (up to $0.013$ and $0.011$, both on .DJI), which is what lets the automatic champion rule mis-select the spline (\cref {sec:rv-results}). Per-asset significance is in \cref {tab:rvstats}}{table.4}{}}
+\newlabel{tab:rv@cref}{{[table][4][]4}{[1][15][]15}}
+\@writefile{lot}{\contentsline {table}{\numberline {5}{\ignorespaces Realized-volatility significance for the primary linear MRN (\texttt  {mrn\_geom}), horizon $H{=}1$, ${\approx }771$ out-of-sample days per asset, Diebold--Mariano with HAC variance ($\mathrm  {max\_lag}=20$). Non-inferiority to HAR{} passes on 4/4 (one-sided upper CI on the QLIKE differential below the per-asset margin $\delta $). Columns 4--5 give the QLIKE difference \texttt  {mrn\_geom}{}$-$baseline (negative $=$ mechanism better) and the one-sided DM $p$-value for the mechanism beating that baseline. Under Holm correction across the four vs-LSTM{} tests, the LSTM{} advantage clears $0.05$ on 2/4 assets (.SPX and .DJI at $0.004$; .GDAXI's raw $0.033$ becomes $0.066$ and no longer clears); no vs-GRU{} test clears $0.05$ raw or corrected.}}{16}{table.5}\protected@file@percent }
+\newlabel{tab:rvstats}{{5}{16}{Realized-volatility significance for the primary linear MRN (\mrngeom ), horizon $H{=}1$, ${\approx }771$ out-of-sample days per asset, Diebold--Mariano with HAC variance ($\mathrm {max\_lag}=20$). Non-inferiority to \har {} passes on 4/4 (one-sided upper CI on the QLIKE differential below the per-asset margin $\delta $). Columns 4--5 give the QLIKE difference \mrngeom {}$-$baseline (negative $=$ mechanism better) and the one-sided DM $p$-value for the mechanism beating that baseline. Under Holm correction across the four vs-\lstm {} tests, the \lstm {} advantage clears $0.05$ on 2/4 assets (.SPX and .DJI at $0.004$; .GDAXI's raw $0.033$ becomes $0.066$ and no longer clears); no vs-\gru {} test clears $0.05$ raw or corrected}{table.5}{}}
+\newlabel{tab:rvstats@cref}{{[table][5][]5}{[1][15][]16}}
+\@writefile{toc}{\contentsline {section}{\numberline {6}Discussion and limitations}{17}{section.6}\protected@file@percent }
+\citation{leaky_rnn}
+\citation{clockwork}
+\citation{lmu}
+\citation{chrono_init}
+\citation{ssm}
+\citation{lru}
+\citation{mega}
+\citation{esn}
+\citation{tcn}
+\citation{kan}
+\citation{har_model}
+\citation{realized_vol}
+\citation{oxfordman}
+\citation{qlike}
+\citation{dodge_showyourwork}
+\citation{bouthillier_variance}
+\citation{melis_sota}
+\@writefile{toc}{\contentsline {section}{\numberline {7}Related work}{18}{section.7}\protected@file@percent }
+\@writefile{toc}{\contentsline {section}{\numberline {8}Conclusion}{18}{section.8}\protected@file@percent }
+\citation{oxfordman}
+\bibdata{main}
+\bibcite{realized_vol}{{1}{2003}{{Andersen et~al.}}{{Andersen, Bollerslev, Diebold, and Labys}}}
+\bibcite{tcn}{{2}{2018}{{Bai et~al.}}{{Bai, Kolter, and Koltun}}}
+\bibcite{bouthillier_variance}{{3}{2021}{{Bouthillier et~al.}}{{Bouthillier, Delaunay, Bronzi, Trofimov, Nichyporuk, Szeto, Mohammadi~Sepahvand, Raff, Madan, Voleti, Ebrahimi~Kahou, Michalski, Arbel, Pal, Varoquaux, and Vincent}}}
+\bibcite{gru}{{4}{2014}{{Cho et~al.}}{{Cho, van Merri\"enboer, Gulcehre, Bahdanau, Bougares, Schwenk, and Bengio}}}
+\bibcite{har_model}{{5}{2009}{{Corsi}}{{}}}
+\bibcite{dodge_showyourwork}{{6}{2019}{{Dodge et~al.}}{{Dodge, Gururangan, Card, Schwartz, and Smith}}}
+\bibcite{gph}{{7}{1983}{{Geweke \& Porter-Hudak}}{{Geweke and Porter-Hudak}}}
+\bibcite{ssm}{{8}{2022}{{Gu et~al.}}{{Gu, Goel, and R\'e}}}
+\bibcite{oxfordman}{{9}{2009}{{Heber et~al.}}{{Heber, Lunde, Shephard, and Sheppard}}}
+\bibcite{lstm}{{10}{1997}{{Hochreiter \& Schmidhuber}}{{Hochreiter and Schmidhuber}}}
+\bibcite{esn}{{11}{2001}{{Jaeger}}{{}}}
+\bibcite{adam}{{12}{2015}{{Kingma \& Ba}}{{Kingma and Ba}}}
+\bibcite{clockwork}{{13}{2014}{{Koutn\'ik et~al.}}{{Koutn\'ik, Greff, Gomez, and Schmidhuber}}}
+\bibcite{kan}{{14}{2024}{{Liu et~al.}}{{Liu, Wang, Vaidya, Ruehle, Halverson, Solja\v {c}i\'c, Hou, and Tegmark}}}
+\bibcite{mega}{{15}{2023}{{Ma et~al.}}{{Ma, Zhou, Kong, He, Gui, Neubig, May, and Zettlemoyer}}}
+\bibcite{melis_sota}{{16}{2018}{{Melis et~al.}}{{Melis, Dyer, and Blunsom}}}
+\bibcite{leaky_rnn}{{17}{1992}{{Mozer}}{{}}}
+\bibcite{lru}{{18}{2023}{{Orvieto et~al.}}{{Orvieto, Smith, Gu, Fernando, Gulcehre, Pascanu, and De}}}
+\bibcite{qlike}{{19}{2011}{{Patton}}{{}}}
+\bibcite{chrono_init}{{20}{2018}{{Tallec \& Ollivier}}{{Tallec and Ollivier}}}
+\bibcite{lmu}{{21}{2019}{{Voelker et~al.}}{{Voelker, Kaji\'c, and Eliasmith}}}
+\bibcite{informer}{{22}{2021}{{Zhou et~al.}}{{Zhou, Zhang, Peng, Zhang, Li, Xiong, and Zhang}}}
+\bibstyle{tmlr}
+\@writefile{toc}{\contentsline {section}{\numberline {A}Per-learning-rate baseline sweep}{20}{appendix.A}\protected@file@percent }
+\newlabel{app:tables}{{A}{20}{Per-learning-rate baseline sweep}{appendix.A}{}}
+\newlabel{app:tables@cref}{{[appendix][1][2147483647]A}{[1][20][]20}}
+\@writefile{toc}{\contentsline {section}{\numberline {B}Architecture and training hyperparameters}{20}{appendix.B}\protected@file@percent }
+\newlabel{app:hyper}{{B}{20}{Architecture and training hyperparameters}{appendix.B}{}}
+\newlabel{app:hyper@cref}{{[appendix][2][2147483647]B}{[1][20][]20}}
+\@writefile{lot}{\contentsline {table}{\numberline {6}{\ignorespaces KT-R learning-rate sweep at the near-Bayes target ($\operatorname  {eNMSE}\leq 0.05$, held-10 crossings), $N{=}10$ instances $\times $ 5 seeds. Reach $=$ runs of 50 attaining the target; epochs $=$ median over reaching runs (italics: minority-reaching, survivorship-optimistic); plateau $=$ median best validation eNMSE. The GRU{}'s fastest median (lr 0.005) is a majority-reaching rate, and the two rates added below the old floor (0.001, 0.002) are slower, so 0.005 is a genuine interior optimum.}}{21}{table.6}\protected@file@percent }
+\newlabel{tab:lrsweep}{{6}{21}{KT-R learning-rate sweep at the near-Bayes target ($\enmse \leq 0.05$, held-10 crossings), $N{=}10$ instances $\times $ 5 seeds. Reach $=$ runs of 50 attaining the target; epochs $=$ median over reaching runs (italics: minority-reaching, survivorship-optimistic); plateau $=$ median best validation eNMSE. The \gru {}'s fastest median (lr 0.005) is a majority-reaching rate, and the two rates added below the old floor (0.001, 0.002) are slower, so 0.005 is a genuine interior optimum}{table.6}{}}
+\newlabel{tab:lrsweep@cref}{{[table][6][2147483647]6}{[1][20][]21}}
+\@writefile{lot}{\contentsline {table}{\numberline {7}{\ignorespaces Per-instance breakdown vs the chrono-LSTM{} at the near-Bayes target ($\operatorname  {eNMSE}\leq 0.05$, held-10), $N{=}10$ instances $\times $ 5 seeds, LSTM{} at its best learning rate (0.005). The mechanism is faster on 10/10 instances (one-sided sign test $p \approx 0.001$), matching the vs-GRU{} result of \cref  {tab:perinst}. This is the evidence behind the ``against both baselines'' significance claim. Epoch medians are italicised where minority-reaching (reach $< 3/5$), following \cref  {tab:lrsweep}.}}{21}{table.7}\protected@file@percent }
+\newlabel{tab:perinst-lstm}{{7}{21}{Per-instance breakdown vs the \chronolstm {} at the near-Bayes target ($\enmse \leq 0.05$, held-10), $N{=}10$ instances $\times $ 5 seeds, \lstm {} at its best learning rate (0.005). The mechanism is faster on 10/10 instances (one-sided sign test $p \approx 0.001$), matching the vs-\gru {} result of \cref {tab:perinst}. This is the evidence behind the ``against both baselines'' significance claim. Epoch medians are italicised where minority-reaching (reach $< 3/5$), following \cref {tab:lrsweep}}{table.7}{}}
+\newlabel{tab:perinst-lstm@cref}{{[table][7][2147483647]7}{[1][20][]21}}
+\@writefile{toc}{\contentsline {section}{\numberline {C}Medium-tier (readout ablation) parameter budget}{21}{appendix.C}\protected@file@percent }
+\newlabel{app:tierm}{{C}{21}{Medium-tier (readout ablation) parameter budget}{appendix.C}{}}
+\newlabel{app:tierm@cref}{{[appendix][3][2147483647]C}{[1][20][]21}}
+\@writefile{lot}{\contentsline {table}{\numberline {8}{\ignorespaces Hyperparameters for the KT-R experiments. All models share the single trainer path (29 gradient updates per epoch on byte-identical data), the Adam optimiser with reduce-on-plateau annealing (factor 0.5, floor $10^{-6}$), and early stopping on validation loss.}}{22}{table.8}\protected@file@percent }
+\newlabel{tab:hyper}{{8}{22}{Hyperparameters for the KT-R experiments. All models share the single trainer path (29 gradient updates per epoch on byte-identical data), the Adam optimiser with reduce-on-plateau annealing (factor 0.5, floor $10^{-6}$), and early stopping on validation loss}{table.8}{}}
+\newlabel{tab:hyper@cref}{{[table][8][2147483647]8}{[1][20][]22}}
+\@writefile{lot}{\contentsline {table}{\numberline {9}{\ignorespaces Medium-tier parameter breakdown (core width $H{=}11$, $K{=}12$ traces per bank, $D{=}8$). Totals match the trained checkpoints ($18{,}375$ MLP, $18{,}123$ spline). Each memory bank holds $12$ per-trace edges; an MLP edge is a two-layer $\mathrm  {Linear}{\to }\mathrm  {SiLU}{\to }\mathrm  {Linear}$ (hidden $34$) with input LayerNorm, and a KAN edge is a base weight plus grid-$3$ cubic B-spline coefficients.}}{23}{table.9}\protected@file@percent }
+\newlabel{tab:tierm}{{9}{23}{Medium-tier parameter breakdown (core width $H{=}11$, $K{=}12$ traces per bank, $D{=}8$). Totals match the trained checkpoints ($18{,}375$ MLP, $18{,}123$ spline). Each memory bank holds $12$ per-trace edges; an MLP edge is a two-layer $\mathrm {Linear}{\to }\mathrm {SiLU}{\to }\mathrm {Linear}$ (hidden $34$) with input LayerNorm, and a KAN edge is a base weight plus grid-$3$ cubic B-spline coefficients}{table.9}{}}
+\newlabel{tab:tierm@cref}{{[table][9][2147483647]9}{[1][21][]23}}
+\@writefile{toc}{\contentsline {section}{\numberline {D}Window-optimal floor: derivation sketch}{23}{appendix.D}\protected@file@percent }
+\newlabel{app:floor}{{D}{23}{Window-optimal floor: derivation sketch}{appendix.D}{}}
+\newlabel{app:floor@cref}{{[appendix][4][2147483647]D}{[1][21][]23}}
+\@writefile{toc}{\contentsline {section}{\numberline {E}Task instance draw and remaining protocol details}{23}{appendix.E}\protected@file@percent }
+\newlabel{app:repro}{{E}{23}{Task instance draw and remaining protocol details}{appendix.E}{}}
+\newlabel{app:repro@cref}{{[appendix][5][2147483647]E}{[1][23][]23}}
+\@writefile{lot}{\contentsline {table}{\numberline {10}{\ignorespaces Second task family (damped-oscillation slow latent, \cref  {sec:ktr-results-eff}): per-instance median epochs to near-Bayes ($\operatorname  {eNMSE}\leq 0.05$, held-10) over the reaching seeds, with reach counts (of 3 seeds), for the mechanism and the best-learning-rate chrono baselines. The mechanism reaches near-Bayes on all five instances (median plateau $0.021$); the GRU{} on three and the LSTM{} on four, both plateauing right at the near-Bayes band ($0.049$ / $0.047$). On instance 3 only the mechanism reaches near-Bayes. Baseline learning rates are the fastest-majority-reaching of the $\{0.005, 0.01, 0.02\}$ grid (GRU{} 0.005, LSTM{} 0.01), the same rule as the primary family. Epochs italicised where minority-reaching (reach $< 2/3$); ``--'' $=$ no seed reached within the $3000$-epoch cap.}}{24}{table.10}\protected@file@percent }
+\newlabel{tab:osc}{{10}{24}{Second task family (damped-oscillation slow latent, \cref {sec:ktr-results-eff}): per-instance median epochs to near-Bayes ($\enmse \leq 0.05$, held-10) over the reaching seeds, with reach counts (of 3 seeds), for the mechanism and the best-learning-rate chrono baselines. The mechanism reaches near-Bayes on all five instances (median plateau $0.021$); the \gru {} on three and the \lstm {} on four, both plateauing right at the near-Bayes band ($0.049$ / $0.047$). On instance 3 only the mechanism reaches near-Bayes. Baseline learning rates are the fastest-majority-reaching of the $\{0.005, 0.01, 0.02\}$ grid (\gru {} 0.005, \lstm {} 0.01), the same rule as the primary family. Epochs italicised where minority-reaching (reach $< 2/3$); ``--'' $=$ no seed reached within the $3000$-epoch cap}{table.10}{}}
+\newlabel{tab:osc@cref}{{[table][10][2147483647]10}{[1][24][]24}}
+\@writefile{lot}{\contentsline {table}{\numberline {11}{\ignorespaces GRU capacity sweep (\cref  {sec:ktr-results-eff}): does the update efficiency come from the mechanism's larger recurrent state? Per-instance median epochs to near-Bayes ($\operatorname  {eNMSE}\leq 0.05$, held-10) over reaching seeds, with reach counts, on instances 0--4, for the mechanism (parameter-matched reference, 5 seeds) and chrono-GRU{}s widened to $H \in \{64, 128, 256\}$ (${\approx }3\times $, $11\times $, $43\times $ the mechanism's 4.8k parameters; $H{=}256 \approx $ the mechanism's ${\approx }300$ fixed traces), each at its fastest-majority-reaching learning rate (0.005) and 3 seeds. At $3\times $ the parameters the GRU{} is \emph  {slower}, not faster; only the state-matched $H{=}256$ GRU{}, at $43\times $ the parameters, pulls level on the pooled median, and it does so by overtaking on the two easy instances while staying ${\sim }3\times $ slower on instance 0 and reaching a worse final plateau (last row) than the mechanism on four of five. Epoch italicised where minority-reaching (reach below half the seeds).}}{24}{table.11}\protected@file@percent }
+\newlabel{tab:gruwidth}{{11}{24}{GRU capacity sweep (\cref {sec:ktr-results-eff}): does the update efficiency come from the mechanism's larger recurrent state? Per-instance median epochs to near-Bayes ($\enmse \leq 0.05$, held-10) over reaching seeds, with reach counts, on instances 0--4, for the mechanism (parameter-matched reference, 5 seeds) and chrono-\gru {}s widened to $H \in \{64, 128, 256\}$ (${\approx }3\times $, $11\times $, $43\times $ the mechanism's 4.8k parameters; $H{=}256 \approx $ the mechanism's ${\approx }300$ fixed traces), each at its fastest-majority-reaching learning rate (0.005) and 3 seeds. At $3\times $ the parameters the \gru {} is \emph {slower}, not faster; only the state-matched $H{=}256$ \gru {}, at $43\times $ the parameters, pulls level on the pooled median, and it does so by overtaking on the two easy instances while staying ${\sim }3\times $ slower on instance 0 and reaching a worse final plateau (last row) than the mechanism on four of five. Epoch italicised where minority-reaching (reach below half the seeds)}{table.11}{}}
+\newlabel{tab:gruwidth@cref}{{[table][11][2147483647]11}{[1][24][]24}}
+\citation{gph}
+\citation{informer}
+\@writefile{toc}{\contentsline {section}{\numberline {F}Realized-volatility admission rule}{25}{appendix.F}\protected@file@percent }
+\newlabel{app:admission}{{F}{25}{Realized-volatility admission rule}{appendix.F}{}}
+\newlabel{app:admission@cref}{{[appendix][6][2147483647]F}{[1][24][]25}}
+\@writefile{toc}{\contentsline {section}{\numberline {G}Full 24-asset realized-volatility panel}{25}{appendix.G}\protected@file@percent }
+\newlabel{app:rvpanel}{{G}{25}{Full 24-asset realized-volatility panel}{appendix.G}{}}
+\newlabel{app:rvpanel@cref}{{[appendix][7][2147483647]G}{[1][25][]25}}
+\@writefile{lot}{\contentsline {table}{\numberline {12}{\ignorespaces Full 24-asset panel: next-day test QLIKE (mean over 5 seeds; lower is better). NI $=$ MRN non-inferior to HAR{} (\textbf  {Y}/\textbf  {N}). $\dagger $: mean inflated by one divergent seed (robust medians in text). Assets grouped by region.}}{26}{table.12}\protected@file@percent }
+\newlabel{tab:rvpanel}{{12}{26}{Full 24-asset panel: next-day test QLIKE (mean over 5 seeds; lower is better). NI $=$ MRN non-inferior to \har {} (\textbf {Y}/\textbf {N}). $\dagger $: mean inflated by one divergent seed (robust medians in text). Assets grouped by region}{table.12}{}}
+\newlabel{tab:rvpanel@cref}{{[table][12][2147483647]12}{[1][25][]26}}
+\gdef \@abspage@last{26}

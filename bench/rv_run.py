@@ -257,6 +257,9 @@ def _run_recurrent(cfg: dict, asset) -> dict:
         "val_qlike": qlike(asset.rv5[vti], y_pred_val),
         "rmse_log": float(np.sqrt(np.mean((z_true_test - z_pred_test) ** 2))),
         "best_val_mse": best_val_mse,
+        "val_mse_curve": fit.get("val_mse_history"),   # per-epoch val MSE (update-efficiency curve)
+        "epochs_to_best": fit.get("epochs_to_best"),
+        "epochs_run": fit.get("epochs_run"),
         "per_obs": per_obs,
         "test_dates": _to_epoch_days(asset.dates[tti]),
         "n_params": int(n_params),

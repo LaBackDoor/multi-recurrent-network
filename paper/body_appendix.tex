@@ -1,0 +1,253 @@
+
+\section{Per-learning-rate baseline sweep}
+\label{app:tables}
+
+\Cref{tab:lrsweep} reports the full learning-rate sweep behind \cref{sec:ktr-results-eff}: reach counts at the near-Bayes target ($\enmse \leq 0.05$, held-10), median epochs-to-target over reaching runs, and median plateau (best validation eNMSE), for each model and learning rate. Baselines were run at 3000 epochs / patience 300; the mechanism at 800 epochs / patience 150 (49 of 50 runs early-stopped; 1 hit the cap). Rates 0.001 and 0.002 were added below the original grid floor during revision, to check that the \gru{}'s headline rate is not a grid-boundary optimum. Medians computed over minority-reaching subsets (reach $< 26/50$) are survivorship-optimistic and are italicised. The per-instance breakdown at the headline configuration is \cref{tab:perinst} in the main text.
+
+\begin{table}[h]
+\caption{KT-R learning-rate sweep at the near-Bayes target ($\enmse \leq 0.05$, held-10 crossings), $N{=}10$ instances $\times$ 5 seeds. Reach $=$ runs of 50 attaining the target; epochs $=$ median over reaching runs (italics: minority-reaching, survivorship-optimistic); plateau $=$ median best validation eNMSE. The \gru{}'s fastest median (lr 0.005) is a majority-reaching rate, and the two rates added below the old floor (0.001, 0.002) are slower, so 0.005 is a genuine interior optimum.}
+\label{tab:lrsweep}
+\begin{center}
+\small
+\begin{tabular}{llccc}
+\toprule
+Model & lr & Reach (of 50) & Median epochs to 0.05 & Plateau eNMSE \\
+\midrule
+\mrngeom{} & 0.02 (grid-selected) & 43 & 116 & 0.024 \\
+\midrule
+\chronogru{}  & 0.001 & 40 & 700 & 0.037 \\
+\chronogru{}  & 0.002 & 39 & 508 & 0.035 \\
+\chronogru{}  & 0.005 (fastest) & 34 & 458 & 0.041 \\
+\chronogru{}  & 0.01  & 18 & \emph{542} & 0.055 \\
+\chronogru{}  & 0.02  & 6  & \emph{1446} & 0.073 \\
+\midrule
+\chronolstm{} & 0.001 & 23 & \emph{1118} & 0.054 \\
+\chronolstm{} & 0.002 & 34 & 668 & 0.040 \\
+\chronolstm{} & 0.005 (fastest) & 35 & 519 & 0.038 \\
+\chronolstm{} & 0.01  & 20 & \emph{719} & 0.057 \\
+\chronolstm{} & 0.02  & 9  & \emph{1260} & 0.065 \\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{table}
+
+\begin{table}[h]
+\caption{Per-instance breakdown vs the \chronolstm{} at the near-Bayes target ($\enmse \leq 0.05$, held-10), $N{=}10$ instances $\times$ 5 seeds, \lstm{} at its best learning rate (0.005). The mechanism is faster on 10/10 instances (one-sided sign test $p \approx 0.001$), matching the vs-\gru{} result of \cref{tab:perinst}. This is the evidence behind the ``against both baselines'' significance claim. Epoch medians are italicised where minority-reaching (reach $< 3/5$), following \cref{tab:lrsweep}.}
+\label{tab:perinst-lstm}
+\begin{center}
+\small
+\begin{tabular}{c cc cc l}
+\toprule
+ & \multicolumn{2}{c}{\mrngeom} & \multicolumn{2}{c}{\chronolstm{} (lr 0.005)} & \\
+\cmidrule(lr){2-3} \cmidrule(lr){4-5}
+Instance & epochs & reach & epochs & reach & Ratio \\
+\midrule
+0 & 300 & 3/5 & \emph{1510} & 1/5 & ${\sim}5.0\times$ \\
+1 & 113 & 5/5 & 396  & 5/5 & $3.5\times$ \\
+2 & 116 & 5/5 & 484  & 4/5 & $4.2\times$ \\
+3 & 156 & 3/5 & \emph{436}  & 1/5 & $2.8\times$ \\
+4 & 140 & 3/5 & 660  & 4/5 & $4.7\times$ \\
+5 & 86  & 5/5 & 596  & 4/5 & $6.9\times$ \\
+6 & 122 & 5/5 & 393  & 5/5 & $3.2\times$ \\
+7 & 95  & 5/5 & 972  & 3/5 & $10.2\times$ \\
+8 & 118 & 5/5 & 390  & 5/5 & $3.3\times$ \\
+9 & 106 & 4/5 & 325  & 3/5 & $3.1\times$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{table}
+
+\section{Architecture and training hyperparameters}
+\label{app:hyper}
+
+\Cref{tab:hyper} lists the configuration of the mechanism (\cref{sec:mechanism}) and of the baselines used throughout the KT-R study.
+
+\begin{table}[h]
+\caption{Hyperparameters for the KT-R experiments. All models share the single trainer path (29 gradient updates per epoch on byte-identical data), the Adam optimiser with reduce-on-plateau annealing (factor 0.5, floor $10^{-6}$), and early stopping on validation loss.}
+\label{tab:hyper}
+\begin{center}
+\small
+\begin{tabular}{l p{9.4cm}}
+\toprule
+\textbf{MRN (mechanism)} & \\
+\midrule
+Input dimension $D$ & 8 \\
+Hidden width $H$ & 16 (small tier, ${\approx}5.0$k parameters) \\
+Hidden activation & logistic sigmoid \\
+Memory banks & input bank $+$ hidden bank \\
+Traces per bank $K$ & 12 \\
+Trace rates & geometric ladder $r_i = 2^{-i}$ (reach ${\approx}2048$ steps; fixed, not learned) \\
+Memory projections & linear, learned (one per trace) \\
+Per-trace memory-edge map & linear (\mrngeom); MLP (\mrnmlp); spline/KAN (\mrkan); hidden-to-output map linear in all \\
+Memory-edge-variant details & \mrnmlp: MLP memory edge hidden 18 (small), 34 (tier M); \mrkan: spline grid size 3 on $[-3,3]$, cubic B-splines \\
+\midrule
+\textbf{Baselines} & \\
+\midrule
+\gru{} / \lstm{} & parameter-matched, ${\approx}$4.8--5.1k parameters (small tier; $H{=}36$ \gru{}, $H{=}31$ \lstm{}); cuDNN \\
+Chrono initialisation & gate biases spanning task timescales, $t_{\max} \approx 2048$ \\
+Multi-leak \esn{} & fixed random reservoir, multiple leak rates, optimal linear readout; \\
+ & reservoir 160 units; per-unit leak rates $\alpha_i = 1/\tau_i$, $\tau_i$ log-spaced over $[2,2048]$; spectral radius 0.9; ridge readout \\
+\tcn{} & windowed control: 16 channels, 8 dilated layers, kernel 5, trained on length-625 windows (receptive field ${\approx}1021 > 625$) \\
+\lru{} & diagonal complex linear recurrence, state dim $H{=}44$ (complex; $2H{=}88$ real features), $\boldsymbol{\gamma}$-normalised, chrono-init $\tau \in [1, 2048]$, $\boldsymbol{\theta} \sim U(0, \pi/10)$; GELU-MLP readout of width 44 on $[\Re\vh, \Im\vh]$; ${\approx}4.9$k parameters, \emph{single layer}; run in three configurations (decays learned / frozen-complex / frozen-real $\theta{=}0$; \cref{sec:ktr-results-eff}) \\
+Readout-comparison tier & ${\approx}$18k parameters (tier M; 18.1k spline, 18.4k MLP; breakdown in Appendix~\ref{app:tierm}) \\
+\midrule
+\textbf{Training (shared)} & \\
+\midrule
+Optimiser & Adam; lr grid $\{0.005, 0.01, 0.02\}$ (mechanism), extended to $\{0.001, 0.002, 0.005, 0.01, 0.02\}$ for the \gru{}/\lstm{} baselines \\
+Schedule & reduce-on-plateau, annealing to $10^{-6}$ floor \\
+BPTT & truncated, full gradient connectivity across the truncation window; \\
+ & truncation 256 steps; 96 parallel streams (batch 96); ${\approx}7{,}292$ steps/stream (${\approx}$700k total) $\Rightarrow$ 29 updates/epoch \\
+Budget: \mrngeom & 800 epochs, patience 150 (1/50 runs hit the cap) \\
+Budget: \gru{}/\lstm{} & 3000 epochs, patience 300 \\
+Updates per epoch & 29 (byte-identical batches across models) \\
+Data splits & train ${\approx}$700k steps ($\times 96$ streams); val 48 seqs $\times 6{,}000$ (3{,}500 burn-in); test 256 seqs $\times 12{,}000$ (8{,}000 burn-in) \\
+Hardware \& timing & single NVIDIA L40 (48\,GB). Per-epoch cost is the median of $\mathrm{wall\_clock\_s}/\mathrm{epochs\_run}$ over the 50 runs per model (warmup not excluded). The \gru{}/\lstm{} sub-$0.15$\,s cuDNN epoch is small enough to carry GPU-contention noise; the mechanism's ${\approx}12$\,s epoch is compute-bound and stable, so the ${\sim}99\times$ ratio is noisy at the leading digit but robust in order of magnitude. \\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{table}
+
+\section{Medium-tier (readout ablation) parameter budget}
+\label{app:tierm}
+
+\Cref{tab:tierm} breaks the medium-tier readout ablation (\cref{sec:ktr-results-readout}) into components so its total is reconstructible. Both trained variants share a width-$11$ sigmoid core and $K{=}12$ traces per bank at $D{=}8$, and differ only in how each trace is read into the hidden layer: a plain linear projection (\mrngeom), a per-trace MLP (\mrnmlp), or a per-trace KAN spline (\mrkan). The elaboration therefore lives in the memory edges, not the final hidden-to-output map (which is $11$ linear weights in every variant), so the extra ${\approx}15.5$k parameters over the linear core all go into the spline/MLP edges. Only \mrkan{} and \mrnmlp{} are trained at this tier; \mrngeom{} (linear) is shown at the shared width for reference, its trained home being the small tier (width $16$, \cref{tab:hyper}).
+
+\begin{table}[h]
+\caption{Medium-tier parameter breakdown (core width $H{=}11$, $K{=}12$ traces per bank, $D{=}8$). Totals match the trained checkpoints ($18{,}375$ MLP, $18{,}123$ spline). Each memory bank holds $12$ per-trace edges; an MLP edge is a two-layer $\mathrm{Linear}{\to}\mathrm{SiLU}{\to}\mathrm{Linear}$ (hidden $34$) with input LayerNorm, and a KAN edge is a base weight plus grid-$3$ cubic B-spline coefficients.}
+\label{tab:tierm}
+\begin{center}
+\small
+\begin{tabular}{lccc}
+\toprule
+Component & \mrngeom{} (linear, ref.) & \mrnmlp{} (MLP 34) & \mrkan{} (spline, grid 3) \\
+\midrule
+Feedforward core (input, hidden bias, output) & 111 & 111 & 111 \\
+Input memory bank (12 edges, $8{\to}11$)       & 1{,}056 & 8{,}484 & 7{,}584 \\
+Hidden memory bank (12 edges, $11{\to}11$)     & 1{,}452 & 9{,}780 & 10{,}428 \\
+\midrule
+Total & 2{,}619 & \textbf{18{,}375} & \textbf{18{,}123} \\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{table}
+
+\section{Window-optimal floor: derivation sketch}
+\label{app:floor}
+
+In the construction of \cref{sec:task}, each latent target is a normalised EMA of a white Gaussian input channel: $u_t = c_r \sum_{k \geq 0} (1-r)^k x_{t-k}$ with $c_r$ chosen so $\Var(u_t) = 1$. For any window length $L$, split the trace into a within-window part and a tail,
+\[
+u_t \;=\; u_t^{\leq L} + u_t^{> L},
+\qquad
+u_t^{> L} = c_r \sum_{k \geq L} (1-r)^k x_{t-k},
+\]
+where $u_t^{\leq L}$ is a deterministic function of the window $x_{t-L+1{:}t}$ and $u_t^{> L}$ is zero-mean Gaussian, independent of the window, with variance $(1-r)^{2L} \approx e^{-2L/\tau}$ for $\tau \approx 1/r$. This tail variance is negligible for $\tau \ll L$ and order-one when $\tau \gtrsim L$, which is precisely how KT-R is constructed: the validity constraint places the two fast truth EMAs so their tails are below $10^{-3}$ at $L \approx 625$, while the slow $\tau_3$ sits in the gap between $L$ and the ladder reach (${\approx}2048$), leaving a substantial unresolvable component.
+
+The Bayes-within-window predictor is $\hat{y}^{\star}(x_{t-L+1{:}t}) = \E\big[\,y_t \mid x_{t-L+1{:}t}\,\big]$ applied to \cref{eq:task}. The construction places $\tau_1, \tau_2 \ll L$, so the fast EMAs $u_1, u_2$ are measurable from the window (their tails are below $10^{-3}$); only $u_3$ carries an unresolved tail $u_3^{>L}$. That tail is sourced from pre-window inputs, which are independent of the window because the underlying input is white in time, so $u_3^{>L}$ is zero-mean Gaussian and independent of the window \emph{regardless of how the truth drivers overlap in input space} (the drivers are distinct random mixes of a shared white input, not distinct channels; the separation that the floor relies on is temporal, not per-channel). The conditional expectation of the product term is therefore $\E[u_1 u_3 \mid \text{window}] = u_1\, u_3^{\leq L}$, since $u_1$ is window-measurable and $u_1 u_3^{>L}$ has zero conditional mean, leaving $u_1 u_3^{>L}$ as the sole unpredictable part; the saturating term $\tanh(2u_2)$ reduces to a one-dimensional Gaussian integral. The resulting minimal within-window MSE (hence the floor eNMSE via \cref{eq:enmse} of \cref{sec:metric}) is computed exactly for each instance's timescale draw, giving ${\approx}0.284 / 0.235 / 0.290$ on the three original instances (instances 0--2). No predictor whose output is a function of the last $L$ inputs can achieve lower error, regardless of capacity or training budget; the trained \tcn{}'s $0.371 / 0.297 / 0.330$ (\cref{sec:ktr-results-window}) empirically corroborates the cap from above.
+
+\section{Task instance draw and remaining protocol details}
+\label{app:repro}
+
+\textbf{Timescale and mixing draw.} Each KT-R instance is a deterministic function of (registration tag, instance index) through a SHA-256 seed, so instances reproduce bit-identically across processes. The three truth timescales are drawn \emph{log-uniformly} over the ranges $\tau_1 \in [2,16]$, $\tau_2 \in [32,256]$, $\tau_3 \in [1250,1680]$ and resampled until they jointly satisfy three constraints: each is at least $0.3$ octaves from every ladder pole (so the ladder cannot trivially contain the truth), consecutive timescales differ by at least a factor of $4$ (so the three latents are well separated), and the two fast timescales have window tails below $10^{-3}$ at $L$ (so the window-optimal floor is the true Bayes-within-window predictor, \cref{app:floor}). Each latent's driver is $s_j = \mX \vm_j$ with $\vm_j$ a unit-normalised row of a $K'{\times}D = 3{\times}8$ standard-Gaussian matrix, so the drivers are distinct random mixes of the one shared white input (not distinct channels). The second task family (\cref{sec:ktr-results-eff}) is identical except its slow latent $u_3$ is a two-pole damped oscillation (poles at $\rho e^{\pm i\omega}$, $\rho = e^{-1/\tau_3}$, period $2\pi/\omega$ drawn log-uniformly in $[300,700]$) rather than a one-pole EMA; its window floor is computed the same way with the resonator's length-$L$ truncated impulse response in place of the truncated EMA.
+
+\textbf{ESN readout.} The multi-leak \esn{} readout is fit by ridge regression on post-burn-in reservoir states, with the ridge penalty $\lambda$ selected on validation from $\{10^{-6}, 10^{-4}, 10^{-2}, 1, 100\}$; no gradient training touches the reservoir.
+
+\textbf{Realized-volatility splits and seed aggregation.} The calendar splits are fixed: train through 2014-12-31, validation 2015-01-01 to 2016-12-31, test 2017-01-03 to 2020-01-31; standardisation uses calendar-train statistics only. Each neural model is fit at five initialisation seeds; the per-observation QLIKE loss that enters the Diebold--Mariano tests uses the seed-mean forecast, except on the two panel assets with a divergent seed (test QLIKE above twice the asset's seed median), where a robust seed median is used and the divergence is flagged (\cref{app:rvpanel}).
+
+\begin{table}[h]
+\caption{Second task family (damped-oscillation slow latent, \cref{sec:ktr-results-eff}): per-instance median epochs to near-Bayes ($\enmse \leq 0.05$, held-10) over the reaching seeds, with reach counts (of 3 seeds), for the mechanism and the best-learning-rate chrono baselines. The mechanism reaches near-Bayes on all five instances (median plateau $0.021$); the \gru{} on three and the \lstm{} on four, both plateauing right at the near-Bayes band ($0.049$ / $0.047$). On instance 3 only the mechanism reaches near-Bayes. Baseline learning rates are the fastest-majority-reaching of the $\{0.005, 0.01, 0.02\}$ grid (\gru{} 0.005, \lstm{} 0.01), the same rule as the primary family. Epochs italicised where minority-reaching (reach $< 2/3$); ``--'' $=$ no seed reached within the $3000$-epoch cap.}
+\label{tab:osc}
+\begin{center}
+\small
+\begin{tabular}{c ccc}
+\toprule
+ & \mrngeom{} & \chronogru{} (lr 0.005) & \chronolstm{} (lr 0.01) \\
+Instance & epochs (reach) & epochs (reach) & epochs (reach) \\
+\midrule
+0 & 107 (3/3) & 118 (3/3) & 193 (3/3) \\
+1 & 90 (3/3)  & -- (0/3)   & \emph{1156} (1/3) \\
+2 & 92 (3/3)  & 274 (2/3)  & 814 (3/3) \\
+3 & 139 (2/3) & -- (0/3)   & -- (0/3) \\
+4 & 93 (3/3)  & 362 (3/3)  & 363 (2/3) \\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{table}
+
+\begin{table}[h]
+\caption{GRU capacity sweep (\cref{sec:ktr-results-eff}): does the update efficiency come from the mechanism's larger recurrent state? Per-instance median epochs to near-Bayes ($\enmse \leq 0.05$, held-10) over reaching seeds, with reach counts, on instances 0--4, for the mechanism (parameter-matched reference, 5 seeds) and chrono-\gru{}s widened to $H \in \{64, 128, 256\}$ (${\approx}3\times$, $11\times$, $43\times$ the mechanism's 4.8k parameters; $H{=}256 \approx$ the mechanism's ${\approx}300$ fixed traces), each at its fastest-majority-reaching learning rate (0.005) and 3 seeds. At $3\times$ the parameters the \gru{} is \emph{slower}, not faster; only the state-matched $H{=}256$ \gru{}, at $43\times$ the parameters, pulls level on the pooled median, and it does so by overtaking on the two easy instances while staying ${\sim}3\times$ slower on instance 0 and reaching a worse final plateau (last row) than the mechanism on four of five. Epoch italicised where minority-reaching (reach below half the seeds).}
+\label{tab:gruwidth}
+\begin{center}
+\small
+\begin{tabular}{c cccc}
+\toprule
+ & \mrngeom{} & \chronogru{} & \chronogru{} & \chronogru{} \\
+ & (H16, 4.8k) & (H64, 14k) & (H128, 53k) & (H256, 205k) \\
+Instance & epochs (reach) & epochs (reach) & epochs (reach) & epochs (reach) \\
+\midrule
+0 & 300 (3/5) & \emph{2631} (1/3) & 1564 (2/3) & 888 (3/3) \\
+1 & 113 (5/5) & 280 (3/3)  & 176 (3/3) & 117 (2/3) \\
+2 & 116 (5/5) & 272 (3/3)  & 109 (3/3) & 98 (3/3)  \\
+3 & 156 (3/5) & 264 (3/3)  & 132 (3/3) & 123 (2/3) \\
+4 & 140 (3/5) & 1167 (2/3) & 468 (2/3) & 228 (3/3) \\
+\midrule
+pooled median & \textbf{127} & 308 & 137 & 129 \\
+plateau (eNMSE) & \textbf{0.033} & 0.037 & 0.042 & 0.041 \\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{table}
+
+\section{Realized-volatility admission rule}
+\label{app:admission}
+
+The admission rule depends only on spectral properties of a candidate series, never on model results: it states which series the multi-timescale bias should apply to. A series is admitted iff it passes all three spectral predicates:
+\begin{itemize}
+\item \textbf{A1 (long memory):} slowly decaying autocorrelation mass consistent with long-memory behaviour, as expected of realized variance;
+\item \textbf{A2 (smooth ACF):} an autocorrelation function that decays smoothly rather than oscillating;
+\item \textbf{A3 (no seasonal comb):} no comb of seasonal harmonics in the spectrum.
+\end{itemize}
+Exact thresholds: \textbf{A1} (long memory, estimated with the Geweke--Porter-Hudak log-periodogram estimator, GPH, \citealp{gph}) requires fractional order $d$ with $90\%$ CI lower bound $>0.10$; \textbf{A2} (smooth, long-tailed ACF) requires ACF tail-mass $\geq 0.50$ and maximum rebound over lags $k\in[2,100]$ $\leq 0.10$; \textbf{A3} (no seasonal comb) requires the maximum seasonal-comb ratio $<6$. Admit iff A1 $\wedge$ A2 $\wedge$ A3; the ETTh1 hourly electricity-transformer control \citep{informer} fails A2 and A3 (comb ratio ${\approx}210$ at the daily period). The rule admits all realized-volatility assets in the panel and rejects the seasonal negative control (ETTh1, an hourly series with strong daily/weekly seasonality). The interpretation is as follows: on admitted series the bias is claimed to be applicable (and \cref{sec:rv-results} tests what ``applicable'' delivers: parity with \har{}, not superiority); on rejected series no claim is made.
+
+\section{Full 24-asset realized-volatility panel}
+\label{app:rvpanel}
+
+\Cref{tab:rvpanel} reports next-day test QLIKE on all 24 admitted assets (mean over 5 seeds), the breadth check behind \cref{sec:rv-results}. The primary linear-readout MRN is non-inferior to \har{} on 20 of 24 assets (the four failures, \textbf{N} in the last column, are smaller or emerging-market indices where \har{} is markedly stronger). Panel-mean QLIKE is $0.169$ (\har{}), $0.171$ (MRN, robust seed medians; $0.175$ including the two divergent seeds below), $0.169$ (\chronogru{}), $0.173$ (\chronolstm{}): the mechanism is roughly matched to the incumbent and the \gru{}, not superior. The MRN significantly beats the \chronogru{} on none of the 24 assets (numerically behind on 19, one of them, .N225, by under $10^{-3}$, below this table's display precision) and the \chronolstm{} on 5 after Holm correction. Two of the $360$ neural runs (three models $\times$ 24 assets $\times$ 5 seeds) diverge under the single panel-wide learning rate (both on .IBEX: the MRN seed and one \lstm{} seed reach QLIKE $0.66$ and $0.32$ against per-asset seed medians of $0.126$ and $0.130$); those two cells, marked $\dagger$, report the inflated seed mean, and their robust seed medians ($0.126$ MRN, $0.130$ \lstm{}) are the values used in the per-asset significance test.
+
+\begin{table}[h]
+\caption{Full 24-asset panel: next-day test QLIKE (mean over 5 seeds; lower is better). NI $=$ MRN non-inferior to \har{} (\textbf{Y}/\textbf{N}). $\dagger$: mean inflated by one divergent seed (robust medians in text). Assets grouped by region.}
+\label{tab:rvpanel}
+\begin{center}
+\small
+\begin{tabular}{lccccc}
+\toprule
+Asset & \harlog{} & MRN (\mrngeom) & \chronogru{} & \chronolstm{} & NI \\
+\midrule
+.SPX     & 0.2052 & 0.2035 & 0.2101 & 0.2175 & Y \\
+.DJI     & 0.2028 & 0.2072 & 0.2117 & 0.2194 & Y \\
+.IXIC    & 0.2054 & 0.2006 & 0.2002 & 0.2038 & Y \\
+.RUT     & 0.1763 & 0.1778 & 0.1750 & 0.1769 & Y \\
+.GSPTSE  & 0.1306 & 0.1485 & 0.1460 & 0.1501 & \textbf{N} \\
+.BVSP    & 0.1600 & 0.1653 & 0.1674 & 0.1680 & \textbf{N} \\
+.MXX     & 0.1433 & 0.1434 & 0.1414 & 0.1403 & Y \\
+.FTSE    & 0.2232 & 0.2236 & 0.2238 & 0.2285 & Y \\
+.GDAXI   & 0.1449 & 0.1437 & 0.1441 & 0.1485 & Y \\
+.FCHI    & 0.1614 & 0.1604 & 0.1599 & 0.1644 & Y \\
+.STOXX50E& 0.2317 & 0.2193 & 0.2130 & 0.2172 & Y \\
+.AEX     & 0.1514 & 0.1530 & 0.1525 & 0.1576 & Y \\
+.BFX     & 0.1340 & 0.1346 & 0.1344 & 0.1367 & Y \\
+.IBEX    & 0.1277 & $0.2331^{\dagger}$ & 0.1241 & $0.1680^{\dagger}$ & Y \\
+.SSMI    & 0.0831 & 0.0820 & 0.0805 & 0.0818 & Y \\
+.OSEAX   & 0.2443 & 0.2591 & 0.2493 & 0.2568 & \textbf{N} \\
+.AORD    & 0.2339 & 0.2362 & 0.2313 & 0.2357 & Y \\
+.N225    & 0.1881 & 0.1851 & 0.1851 & 0.1954 & Y \\
+.HSI     & 0.1231 & 0.1201 & 0.1194 & 0.1256 & Y \\
+.SSEC    & 0.1462 & 0.1510 & 0.1461 & 0.1485 & Y \\
+.KS11    & 0.1023 & 0.0993 & 0.0987 & 0.1078 & Y \\
+.BSESN   & 0.1558 & 0.1711 & 0.1685 & 0.1685 & \textbf{N} \\
+.NSEI    & 0.1663 & 0.1717 & 0.1643 & 0.1597 & Y \\
+.KSE     & 0.2049 & 0.2097 & 0.2088 & 0.2080 & Y \\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{table}
+

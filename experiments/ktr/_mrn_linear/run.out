@@ -1,0 +1,2 @@
+[mrn_linear_run] 10 runs (mrn_linear hidden=[16] K=12 lr=0.02 @ 5 inst x 2 seeds) @ 3 slots/device
+[mrn_linear_run] done

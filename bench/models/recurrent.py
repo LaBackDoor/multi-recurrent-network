@@ -7,6 +7,7 @@ exactly the L-window (causal, leakage-free) and the loss backprops through all L
 steps — a standard LTSF direct head, apples-to-apples with DLinear (spec §5.2).
 """
 
+import math
 from typing import List, Optional
 
 import torch
@@ -34,7 +35,21 @@ def memory_ratios(K: int, schedule: str = "linear", base: float = 2.0) -> Option
         return None
     if schedule == "geometric":
         return [base ** (-i) for i in range(K)]
-    raise ValueError(f"schedule must be 'linear' or 'geometric', got {schedule!r}")
+    if schedule == "equal_reach":
+        # Equal-reach, linear-in-tau ladder: item 0 instantaneous (r=1, as in the
+        # geometric ladder), items 1..K-1 at timescales LINEARLY spaced between the
+        # geometric ladder's fastest and slowest poles. Same reach and same endpoints
+        # as "geometric" (tau_max ~ base^(K-1)) but linear rather than log spacing, so
+        # it cannot simultaneously resolve the fast timescales AND reach the slow one at
+        # this K -- the control that isolates geometric SPACING from mere REACH (the
+        # linear (i+1)/K ladder confounds the two by also losing reach). Review round 3.
+        geom_taus = [-1.0 / math.log(1.0 - base ** (-i)) for i in range(1, K)]
+        tmin, tmax = min(geom_taus), max(geom_taus)
+        lin_taus = [tmin + (tmax - tmin) * j / (K - 2) for j in range(K - 1)]
+        return [1.0] + [1.0 - math.exp(-1.0 / t) for t in lin_taus]
+    raise ValueError(
+        f"schedule must be 'linear', 'geometric', or 'equal_reach', got {schedule!r}"
+    )
 
 
 class DirectHRecurrent(nn.Module):

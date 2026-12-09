@@ -156,8 +156,14 @@ are the clean 5-seed re-run.
 - **Gate R1 scoped to the pre-registered linear-readout MRN (mrn_geom, §6/§8.1): NON-INFERIOR
   4/4** (panel CI-upper 0.0057 < δ 0.0142). *The mechanism itself matches HAR* (test QLIKE
   0.2035/0.2072/0.2236/0.1437 vs HAR 0.2052/0.2028/0.2232/0.1449).
-- **Gate R2 (beat generic chrono-RNNs): FAIL** — loses to GRU (+0.0164) and LSTM (+0.0104), 2
-  significant-opposite. DM task-matched FPR 0.042 (in [0.03,0.07]).
+- **Gate R2 (beat generic chrono-RNNs): FAIL** — but the honest reason is TIE-not-LOSS for the
+  pre-registered linear champion. Clean per-asset test QLIKE (5 finals seeds, hpo excluded):
+  mrn_geom 0.2035/0.2072/0.2236/0.1437 vs GRU 0.2101/0.2117/0.2238/0.1441 (mrn ≤ GRU on all 4,
+  by 0.0002–0.0066) vs LSTM 0.2175/0.2194/0.2285/0.1485 (mrn better by 0.005–0.014). So mrn_geom
+  does NOT lose to the RNNs — it ties/edges them but does not *significantly beat* them, so R2
+  (which requires beating) is not met. The "+0.0164 loses to GRU" figure is the AUTOMATIC
+  val-frozen champion (the val-overfitting spline mrkan 0.2404/0.2378/0.2264/0.1557), which does
+  lose; we report the pre-registered linear mrn_geom as primary. DM task-matched FPR 0.042.
 - **Composed Gate R: FAIL** (§9.6 "Gate M pass, Gate R fail → workshop mechanism+boundary" cell —
   and note Gate M itself is now a convergence-FAIL, weakening the anchor further).
 

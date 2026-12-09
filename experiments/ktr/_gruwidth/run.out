@@ -1,0 +1,2 @@
+[gru_width] 90 runs (gru H=[64, 128, 256] x lr=[0.005, 0.01] x 5 inst x 3 seeds) @ 3 slots/device
+[gru_width] done

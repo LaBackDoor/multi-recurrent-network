@@ -1,0 +1,113 @@
+\begin{thebibliography}{10}
+\providecommand{\url}[1]{\texttt{#1}}
+\providecommand{\urlprefix}{URL }
+\providecommand{\doi}[1]{https://doi.org/#1}
+
+\bibitem{realized_vol}
+Andersen, T.G., Bollerslev, T., Diebold, F.X., Labys, P.: Modeling and
+  forecasting realized volatility. Econometrica  \textbf{71}(2),  579--625
+  (2003)
+
+\bibitem{tcn}
+Bai, S., Kolter, J.Z., Koltun, V.: An empirical evaluation of generic
+  convolutional and recurrent networks for sequence modeling. arXiv preprint
+  arXiv:1803.01271  (2018)
+
+\bibitem{bouthillier_variance}
+Bouthillier, X., Delaunay, P., Bronzi, M., Trofimov, A., Nichyporuk, B., Szeto,
+  J., Mohammadi~Sepahvand, N., Raff, E., Madan, K., Voleti, V., Ebrahimi~Kahou,
+  S., Michalski, V., Arbel, T., Pal, C., Varoquaux, G., Vincent, P.: Accounting
+  for variance in machine learning benchmarks. In: Proceedings of Machine
+  Learning and Systems (MLSys) (2021)
+
+\bibitem{gru}
+Cho, K., van Merri\"enboer, B., Gulcehre, C., Bahdanau, D., Bougares, F.,
+  Schwenk, H., Bengio, Y.: Learning phrase representations using {RNN}
+  encoder--decoder for statistical machine translation. In: Conference on
+  Empirical Methods in Natural Language Processing (EMNLP) (2014)
+
+\bibitem{har_model}
+Corsi, F.: A simple approximate long-memory model of realized volatility.
+  Journal of Financial Econometrics  \textbf{7}(2),  174--196 (2009)
+
+\bibitem{dodge_showyourwork}
+Dodge, J., Gururangan, S., Card, D., Schwartz, R., Smith, N.A.: Show your work:
+  Improved reporting of experimental results. In: Conference on Empirical
+  Methods in Natural Language Processing (EMNLP) (2019)
+
+\bibitem{gph}
+Geweke, J., Porter-Hudak, S.: The estimation and application of long memory
+  time series models. Journal of Time Series Analysis  \textbf{4}(4),  221--238
+  (1983)
+
+\bibitem{ssm}
+Gu, A., Goel, K., R\'e, C.: Efficiently modeling long sequences with structured
+  state spaces. In: International Conference on Learning Representations (ICLR)
+  (2022)
+
+\bibitem{oxfordman}
+Heber, G., Lunde, A., Shephard, N., Sheppard, K.: {Oxford-Man Institute's
+  Realized Library}. Oxford-Man Institute of Quantitative Finance, University
+  of Oxford (2009)
+
+\bibitem{lstm}
+Hochreiter, S., Schmidhuber, J.: Long short-term memory. Neural Computation
+  \textbf{9}(8),  1735--1780 (1997)
+
+\bibitem{esn}
+Jaeger, H.: The ``echo state'' approach to analysing and training recurrent
+  neural networks. Tech. Rep. GMD Report 148, German National Research Center
+  for Information Technology (GMD) (2001)
+
+\bibitem{adam}
+Kingma, D.P., Ba, J.: Adam: A method for stochastic optimization. In:
+  International Conference on Learning Representations (ICLR) (2015)
+
+\bibitem{clockwork}
+Koutn\'ik, J., Greff, K., Gomez, F., Schmidhuber, J.: A clockwork {RNN}. In:
+  International Conference on Machine Learning (ICML) (2014)
+
+\bibitem{kan}
+Liu, Z., Wang, Y., Vaidya, S., Ruehle, F., Halverson, J., Solja\v{c}i\'c, M.,
+  Hou, T.Y., Tegmark, M.: {KAN}: Kolmogorov--arnold networks. arXiv preprint
+  arXiv:2404.19756  (2024)
+
+\bibitem{mega}
+Ma, X., Zhou, C., Kong, X., He, J., Gui, L., Neubig, G., May, J., Zettlemoyer,
+  L.: Mega: Moving average equipped gated attention. In: International
+  Conference on Learning Representations (ICLR) (2023)
+
+\bibitem{melis_sota}
+Melis, G., Dyer, C., Blunsom, P.: On the state of the art of evaluation in
+  neural language models. In: International Conference on Learning
+  Representations (ICLR) (2018)
+
+\bibitem{leaky_rnn}
+Mozer, M.C.: Induction of multiscale temporal structure. In: Advances in Neural
+  Information Processing Systems 4 (NIPS), pp. 275--282 (1992)
+
+\bibitem{lru}
+Orvieto, A., Smith, S.L., Gu, A., Fernando, A., Gulcehre, C., Pascanu, R., De,
+  S.: Resurrecting recurrent neural networks for long sequences. In:
+  International Conference on Machine Learning (ICML) (2023)
+
+\bibitem{qlike}
+Patton, A.J.: Volatility forecast comparison using imperfect volatility
+  proxies. Journal of Econometrics  \textbf{160}(1),  246--256 (2011)
+
+\bibitem{chrono_init}
+Tallec, C., Ollivier, Y.: Can recurrent neural networks warp time? In:
+  International Conference on Learning Representations (ICLR) (2018)
+
+\bibitem{lmu}
+Voelker, A.R., Kaji\'c, I., Eliasmith, C.: Legendre memory units:
+  Continuous-time representation in recurrent neural networks. In: Advances in
+  Neural Information Processing Systems 32 (NeurIPS) (2019)
+
+\bibitem{informer}
+Zhou, H., Zhang, S., Peng, J., Zhang, S., Li, J., Xiong, H., Zhang, W.:
+  Informer: Beyond efficient transformer for long sequence time-series
+  forecasting. In: Proceedings of the AAAI Conference on Artificial
+  Intelligence. vol.~35, pp. 11106--11115 (2021)
+
+\end{thebibliography}

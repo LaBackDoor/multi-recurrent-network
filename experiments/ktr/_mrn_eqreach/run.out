@@ -1,0 +1,2 @@
+[mrn_eqreach_run] 10 runs (mrn_eqreach hidden=[16] K=12 lr=0.02 @ 5 inst x 2 seeds) @ 3 slots/device
+[mrn_eqreach_run] done

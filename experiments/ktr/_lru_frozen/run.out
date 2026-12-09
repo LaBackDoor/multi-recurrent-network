@@ -1,0 +1,2 @@
+[lru_frozen_run] 250 runs (lru_frozen H=44 @ 5 lrs x 10 inst x 5 seeds) @ 6 slots/device
+[lru_frozen_run] done

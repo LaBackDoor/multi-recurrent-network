@@ -1,0 +1,85 @@
+% CSCE 2026 (American-CSE / Springer Nature) version, Springer LNCS format.
+% Uses the official llncs.cls (v2.21) from the Springer LaTeX2e Proceedings
+% Template. Shares the paper body with the TMLR version via \input{body_main.tex}
+% and \input{body_appendix.tex}, so revisions propagate to both.
+\documentclass[runningheads]{llncs}
+
+\usepackage[T1]{fontenc}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amssymb}
+
+% dlbook math notation (loads amsmath, amsfonts, bm)
+\input{math_commands.tex}
+
+\usepackage{hyperref}
+\usepackage{cleveref}
+
+% Research-question environment (manual: robust with llncs, cleveref-referenceable
+% via \refstepcounter). Shares the environment NAME with the TMLR version.
+\newcounter{researchquestion}
+\newenvironment{researchquestion}%
+  {\par\medskip\refstepcounter{researchquestion}\noindent\textbf{RQ \theresearchquestion.}\space}%
+  {\par\medskip}
+\crefname{researchquestion}{RQ}{RQs}\Crefname{researchquestion}{RQ}{RQs}
+\crefname{figure}{Figure}{Figures}\Crefname{figure}{Figure}{Figures}
+\crefname{table}{Table}{Tables}\Crefname{table}{Table}{Tables}
+\crefname{equation}{Equation}{Equations}\Crefname{equation}{Equation}{Equations}
+\crefname{section}{Section}{Sections}\Crefname{section}{Section}{Sections}
+
+% Model and baseline name macros (shared with the TMLR version)
+\newcommand{\enmse}{\operatorname{eNMSE}}
+\newcommand{\mrngeom}{\texttt{mrn\_geom}}
+\newcommand{\mrnmlp}{\texttt{mrn\_mlp}}
+\newcommand{\mrnlinear}{\texttt{mrn\_linear}}
+\newcommand{\mrneqreach}{\texttt{mrn\_eqreach}}
+\newcommand{\mrkan}{\texttt{mrkan}}
+\newcommand{\gru}{GRU}
+\newcommand{\lstm}{LSTM}
+\newcommand{\chronogru}{chrono-GRU}
+\newcommand{\chronolstm}{chrono-LSTM}
+\newcommand{\esn}{ESN}
+\newcommand{\lru}{LRU}
+\newcommand{\tcn}{TCN}
+\newcommand{\har}{HAR}
+\newcommand{\harlog}{HAR-log}
+
+% The shared body uses natbib-style \citep/\citealp; LNCS (splncs04) uses \cite.
+\newcommand{\citep}{\cite}
+\newcommand{\citealp}{\cite}
+
+\begin{document}
+
+\title{A Fixed Multi-Timescale Memory Buys Fewer Training Steps, Not a Capability Gain}
+\titlerunning{Fixed Multi-Timescale Memory Buys Fewer Training Steps}
+
+% NOTE: author identity is a PLACEHOLDER pending confirmation. For Science Citation
+% Indexation the contact author must be positively identifiable; a traceable
+% (ideally institutional) email is preferred over a generic one.
+\author{Abanisenioluwa Kolawole Orojo\inst{1} \and Webster C. Elumelu\inst{2}}
+\authorrunning{A. K. Orojo and W. C. Elumelu}
+\institute{Baylor University, Waco, TX, USA\\
+\email{abanisenioluwa\_oroj1@baylor.edu} \and
+Georgia Institute of Technology, Atlanta, GA, USA\\
+\email{welumelu3@gatech.edu}}
+
+\maketitle
+
+\begin{abstract}
+A fixed multi-timescale memory, a bank of leaky-integrator traces at geometrically spaced, non-learned time constants read into a learned network, is a common long-range inductive bias. We separate three benefits it is usually credited with but that are rarely distinguished: accuracy, gradient-update efficiency, and wall-clock speed. On a white-box synthetic task that provably needs beyond-window memory, the memory reaches near-Bayes accuracy in four times fewer gradient updates than parameter-matched, chrono-initialised GRUs and LSTMs (sign test $p\approx0.001$), but with no capability gain and, un-fused, no wall-clock advantage. A spline (KAN) readout adds nothing, and on a 24-asset realized-volatility panel the memory matches but does not beat the HAR incumbent or a GRU. The bias buys training steps, not accuracy.
+
+\keywords{recurrent neural networks \and temporal inductive bias \and gradient-update efficiency \and leaky integrators \and realized-volatility forecasting \and learning curves.}
+\end{abstract}
+
+\noindent\textbf{Submission type:} Regular Research Paper.
+\medskip
+
+\input{body_main.tex}
+
+\appendix
+\input{body_appendix.tex}
+
+\bibliographystyle{splncs04}
+\bibliography{main}
+
+\end{document}

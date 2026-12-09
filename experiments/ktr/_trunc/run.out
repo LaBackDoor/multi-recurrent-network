@@ -1,0 +1,2 @@
+[trunc_ablation] 12 runs (mrn_geom vs gru @ segment=1024, instances [0, 1] x seeds [42, 0, 1]) @ 8 workers
+[trunc_ablation] done

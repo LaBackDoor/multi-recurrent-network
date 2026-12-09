@@ -1,0 +1,7 @@
+{
+  "mrn_mlp_geom": 0.003,
+  "gru": 0.003,
+  "lstm": 0.03,
+  "mrn_geom": 0.01,
+  "mrkan_geom": 0.003
+}

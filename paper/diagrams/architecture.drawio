@@ -1,0 +1,86 @@
+<mxfile host="app.diagrams.net">
+  <diagram name="architecture" id="arch1">
+    <mxGraphModel dx="1040" dy="560" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1040" pageHeight="530" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <!-- ===== left: vertical layer stack (Input -> Hidden -> Output) ===== -->
+        <mxCell id="yout" value="output  ŷ&lt;sub&gt;t&lt;/sub&gt;" style="rounded=1;arcSize=30;whiteSpace=wrap;html=1;fillColor=#FFF0DC;gradientColor=#FFDCB0;strokeColor=#C8791A;strokeWidth=1.5;shadow=0;fontSize=12;fontColor=#5A3208;" vertex="1" parent="1">
+          <mxGeometry x="100" y="6" width="120" height="30" as="geometry" />
+        </mxCell>
+        <mxCell id="out" value="&lt;b&gt;Output layer&lt;/b&gt;&lt;br&gt;linear" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#FFE6CC;gradientColor=#FFC488;strokeColor=#C8791A;strokeWidth=2;shadow=1;fontSize=13;fontColor=#5A3208;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="70" y="70" width="180" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="hid" value="&lt;b&gt;Hidden layer&lt;/b&gt;&lt;br&gt;learned (sigmoid)" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#D5E8D4;gradientColor=#9CC896;strokeColor=#4E8A45;strokeWidth=2;shadow=1;fontSize=13;fontColor=#183316;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="70" y="186" width="180" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="inp" value="&lt;b&gt;Input layer&lt;/b&gt;" style="rounded=1;arcSize=10;whiteSpace=wrap;html=1;fillColor=#DAE8FC;gradientColor=#A9C4EB;strokeColor=#5B7FB4;strokeWidth=2;shadow=1;fontSize=13;fontColor=#132A4C;verticalAlign=middle;align=center;" vertex="1" parent="1">
+          <mxGeometry x="70" y="302" width="180" height="52" as="geometry" />
+        </mxCell>
+        <mxCell id="xin" value="input  x&lt;sub&gt;t&lt;/sub&gt;  (8 channels)" style="rounded=1;arcSize=30;whiteSpace=wrap;html=1;fillColor=#EEF3FB;gradientColor=#D5E2F5;strokeColor=#5B7FB4;strokeWidth=1.5;shadow=0;fontSize=12;fontColor=#132A4C;" vertex="1" parent="1">
+          <mxGeometry x="90" y="410" width="140" height="36" as="geometry" />
+        </mxCell>
+        <!-- forward pass (solid, numbered) -->
+        <mxCell id="e1" value="1" style="html=1;endArrow=block;endFill=1;strokeWidth=2.5;strokeColor=#333333;fontSize=12;fontStyle=1;fontColor=#333333;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=0;entryX=0.5;entryY=1;" edge="1" parent="1" source="xin" target="inp"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e2" value="2" style="html=1;endArrow=block;endFill=1;strokeWidth=2.5;strokeColor=#333333;fontSize=12;fontStyle=1;fontColor=#333333;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=0;entryX=0.5;entryY=1;" edge="1" parent="1" source="inp" target="hid"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e3" value="3" style="html=1;endArrow=block;endFill=1;strokeWidth=2.5;strokeColor=#333333;fontSize=12;fontStyle=1;fontColor=#333333;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=0;entryX=0.5;entryY=1;" edge="1" parent="1" source="hid" target="out"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="e4" value="4" style="html=1;endArrow=block;endFill=1;strokeWidth=2.5;strokeColor=#333333;fontSize=12;fontStyle=1;fontColor=#333333;labelBackgroundColor=#FFFFFF;exitX=0.5;exitY=0;entryX=0.5;entryY=1;" edge="1" parent="1" source="out" target="yout"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <!-- ===== right: Memory Banks group ===== -->
+        <mxCell id="memc" value="&lt;b&gt;Memory banks&lt;/b&gt;" style="rounded=1;arcSize=6;whiteSpace=wrap;html=1;fillColor=#FFFDF3;gradientColor=#FFF6D8;strokeColor=#C9A227;strokeWidth=2;shadow=1;fontSize=13;fontColor=#4A3B08;verticalAlign=top;align=center;spacingTop=6;" vertex="1" parent="1">
+          <mxGeometry x="330" y="150" width="690" height="240" as="geometry" />
+        </mxCell>
+        <!-- input memory bank -->
+        <mxCell id="imb" value="" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#FFF8DE;strokeColor=#C9A227;strokeWidth=1.5;shadow=0;verticalAlign=top;" vertex="1" parent="1">
+          <mxGeometry x="360" y="188" width="300" height="150" as="geometry" />
+        </mxCell>
+        <mxCell id="imbt" value="&lt;b&gt;Input memory bank&lt;/b&gt;" style="text;html=1;align=center;fontSize=12;fontColor=#4A3B08;" vertex="1" parent="1">
+          <mxGeometry x="360" y="194" width="300" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="iu1" value="" style="rounded=1;arcSize=20;html=1;fillColor=#D2D2D2;gradientColor=#B4B4B4;strokeColor=#7A7A7A;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="392" y="238" width="52" height="42" as="geometry" />
+        </mxCell>
+        <mxCell id="idots" value="· · ·" style="text;html=1;align=center;fontSize=18;fontColor=#555555;" vertex="1" parent="1">
+          <mxGeometry x="452" y="248" width="36" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="iu2" value="" style="rounded=1;arcSize=20;html=1;fillColor=#D2D2D2;gradientColor=#B4B4B4;strokeColor=#7A7A7A;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="496" y="238" width="52" height="42" as="geometry" />
+        </mxCell>
+        <mxCell id="iann" value="12 moving averages · fixed time scales (≈ 1…2048 steps)" style="text;html=1;align=center;fontSize=11;fontColor=#6B5A12;" vertex="1" parent="1">
+          <mxGeometry x="360" y="306" width="300" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="sli1" value="" style="edgeStyle=none;curved=1;html=1;endArrow=block;endFill=1;strokeColor=#7A7A7A;strokeWidth=1.5;exitX=0.25;exitY=0;entryX=0.75;entryY=0;" edge="1" parent="1" source="iu1" target="iu1"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="sli2" value="" style="edgeStyle=none;curved=1;html=1;endArrow=block;endFill=1;strokeColor=#7A7A7A;strokeWidth=1.5;exitX=0.25;exitY=0;entryX=0.75;entryY=0;" edge="1" parent="1" source="iu2" target="iu2"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <!-- hidden memory bank -->
+        <mxCell id="hmb" value="" style="rounded=1;arcSize=8;whiteSpace=wrap;html=1;fillColor=#FFF8DE;strokeColor=#C9A227;strokeWidth=1.5;shadow=0;verticalAlign=top;" vertex="1" parent="1">
+          <mxGeometry x="690" y="188" width="300" height="150" as="geometry" />
+        </mxCell>
+        <mxCell id="hmbt" value="&lt;b&gt;Hidden memory bank&lt;/b&gt;" style="text;html=1;align=center;fontSize=12;fontColor=#4A3B08;" vertex="1" parent="1">
+          <mxGeometry x="690" y="194" width="300" height="18" as="geometry" />
+        </mxCell>
+        <mxCell id="hu1" value="" style="rounded=1;arcSize=20;html=1;fillColor=#D2D2D2;gradientColor=#B4B4B4;strokeColor=#7A7A7A;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="722" y="238" width="52" height="42" as="geometry" />
+        </mxCell>
+        <mxCell id="hdots" value="· · ·" style="text;html=1;align=center;fontSize=18;fontColor=#555555;" vertex="1" parent="1">
+          <mxGeometry x="782" y="248" width="36" height="24" as="geometry" />
+        </mxCell>
+        <mxCell id="hu2" value="" style="rounded=1;arcSize=20;html=1;fillColor=#D2D2D2;gradientColor=#B4B4B4;strokeColor=#7A7A7A;strokeWidth=1.5;" vertex="1" parent="1">
+          <mxGeometry x="826" y="238" width="52" height="42" as="geometry" />
+        </mxCell>
+        <mxCell id="hann" value="12 moving averages of the hidden layer · same fixed time scales" style="text;html=1;align=center;fontSize=11;fontColor=#6B5A12;" vertex="1" parent="1">
+          <mxGeometry x="690" y="306" width="300" height="26" as="geometry" />
+        </mxCell>
+        <mxCell id="slh1" value="" style="edgeStyle=none;curved=1;html=1;endArrow=block;endFill=1;strokeColor=#7A7A7A;strokeWidth=1.5;exitX=0.25;exitY=0;entryX=0.75;entryY=0;" edge="1" parent="1" source="hu1" target="hu1"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="slh2" value="" style="edgeStyle=none;curved=1;html=1;endArrow=block;endFill=1;strokeColor=#7A7A7A;strokeWidth=1.5;exitX=0.25;exitY=0;entryX=0.75;entryY=0;" edge="1" parent="1" source="hu2" target="hu2"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <!-- copy (dashed) : layer -> its memory bank -->
+        <mxCell id="cpi" value="copy" style="html=1;endArrow=block;endFill=1;dashed=1;strokeWidth=2;strokeColor=#8A8A8A;fontSize=12;fontColor=#5A5A5A;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.5;entryX=0;entryY=0.85;" edge="1" parent="1" source="inp" target="imb"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <mxCell id="cph" value="copy" style="html=1;endArrow=block;endFill=1;dashed=1;strokeWidth=2;strokeColor=#8A8A8A;fontSize=12;fontColor=#5A5A5A;labelBackgroundColor=#FFFFFF;exitX=1;exitY=0.4;entryX=0.5;entryY=0;" edge="1" parent="1" source="hid" target="hmb"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <!-- read back (solid) : memory banks -> hidden layer (learned projection) -->
+        <mxCell id="rd" value="read into hidden (learned)" style="html=1;endArrow=block;endFill=1;strokeWidth=2;strokeColor=#C08A00;fontSize=11;fontColor=#7A5A00;labelBackgroundColor=#FFFFFF;exitX=0;exitY=0.55;entryX=1;entryY=0.45;" edge="1" parent="1" source="memc" target="hid"><mxGeometry relative="1" as="geometry" /></mxCell>
+        <!-- legend -->
+        <mxCell id="leg" value="&lt;b&gt;Solid&lt;/b&gt; → forward pass, and reading memory into the hidden layer (learned weights).&amp;nbsp;&amp;nbsp;&lt;b&gt;Dashed&lt;/b&gt; → copy a layer's activation into its memory.&lt;br&gt;Each memory unit is a self-updating moving average (self-loop).&amp;nbsp;&amp;nbsp;&lt;b&gt;Fixed&lt;/b&gt; (the built-in bias): the memory time scales, 12 per bank, geometric, not learned." style="rounded=1;arcSize=4;whiteSpace=wrap;html=1;fillColor=#F8F8F8;gradientColor=#ECECEC;strokeColor=#9E9E9E;strokeWidth=1;dashed=1;fontSize=11;fontColor=#333333;align=left;spacingLeft=12;spacingRight=12;verticalAlign=middle;" vertex="1" parent="1">
+          <mxGeometry x="70" y="470" width="950" height="50" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>

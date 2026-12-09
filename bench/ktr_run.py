@@ -23,7 +23,7 @@ from bench.data.synth_integrator import InstanceSpec, eNMSE, generate_sequence
 from bench.models import count_params
 from bench.models.baselines import (
     build_esn, build_gru, build_ktr_mrkan, build_ktr_mrn, build_ktr_mrn_mlp_mem,
-    build_lstm, build_tcn, build_window_linear, fit_esn,
+    build_lru, build_lstm, build_tcn, build_window_linear, fit_esn,
 )
 from bench.train.seed import seed_everything, set_determinism_env
 from bench.train.stateful import fit_stateful, per_sequence_se
@@ -37,6 +37,20 @@ def _b(fn):
 KTR_BUILDERS = {
     "mrn_geom": (lambda D, c, dev: build_ktr_mrn(D, c["hidden"], c["K"], rate_schedule="geometric",
                                                  memory_init=c.get("memory_init", "uniform"), device=dev), "stateful"),
+    # Within-mechanism ablation (review round 2): the SAME architecture with the LINEAR
+    # rate ladder r_i=(i+1)/K instead of the geometric 2^-i. The linear ladder reaches
+    # only ~K steps, so it cannot span to the slow truth timescale beyond the window --
+    # isolates whether the geometric multi-timescale REACH is load-bearing, not merely
+    # "a large fixed-state bank + nonlinear recurrence".
+    "mrn_linear": (lambda D, c, dev: build_ktr_mrn(D, c["hidden"], c["K"], rate_schedule="linear",
+                                                   memory_init=c.get("memory_init", "uniform"), device=dev), "stateful"),
+    # Equal-reach control (review round 3): the SAME architecture with a ladder that
+    # REACHES the same slowest timescale as the geometric one (tau_max ~ 2048) but spaces
+    # its items LINEARLY in tau instead of logarithmically. It therefore cannot resolve
+    # the fast truth timescales tau1/tau2 that the geometric log-spacing packs into its
+    # early items -- isolating geometric SPACING from mere reach (mrn_linear loses both).
+    "mrn_eqreach": (lambda D, c, dev: build_ktr_mrn(D, c["hidden"], c["K"], rate_schedule="equal_reach",
+                                                    memory_init=c.get("memory_init", "uniform"), device=dev), "stateful"),
     "mrn_mlp_geom": (lambda D, c, dev: build_ktr_mrn_mlp_mem(D, c["hidden"], c["K"], mlp_hidden=c["mlp_hidden"],
                                                              grid_size=c.get("grid_size", 3), rate_schedule="geometric", device=dev), "stateful"),
     "mrkan_geom": (lambda D, c, dev: build_ktr_mrkan(D, c["hidden"], c["K"], grid_size=c.get("grid_size", 3),
@@ -45,6 +59,24 @@ KTR_BUILDERS = {
                                         chrono_tmax=c.get("chrono_tmax", 2048.0), device=dev), "stateful"),
     "lstm": (lambda D, c, dev: build_lstm(D, c["hidden"], chrono=c.get("chrono", True),
                                           chrono_tmax=c.get("chrono_tmax", 2048.0), device=dev), "stateful"),
+    "lru": (lambda D, c, dev: build_lru(D, c["hidden"], mlp_hidden=c.get("mlp_hidden"),
+                                        chrono=c.get("chrono", True),
+                                        chrono_tmax=c.get("chrono_tmax", 2048.0), device=dev), "stateful"),
+    # Frozen-lambda LRU: same architecture as "lru" but the decays are held on the
+    # chrono ladder (only B + readout train). The one-flag isolation of fixed-vs-learned
+    # timescales within the identical recurrence family (addresses the review's
+    # confounded-comparator concern for the "fixing does the work" claim).
+    "lru_frozen": (lambda D, c, dev: build_lru(D, c["hidden"], mlp_hidden=c.get("mlp_hidden"),
+                                               chrono=c.get("chrono", True), freeze_decay=True,
+                                               chrono_tmax=c.get("chrono_tmax", 2048.0), device=dev), "stateful"),
+    # Frozen-lambda REAL LRU: theta=0 so the channels are pure real EMAs at the fixed
+    # ladder timescales (a fixed multi-timescale EMA bank of the input + learned nonlinear
+    # readout). The CLEAN isolation of fixing the timescales (no fixed complex phases), and
+    # the input-bank-only test (fixed input EMAs, no nonlinear hidden feedback bank).
+    "lru_frozen_real": (lambda D, c, dev: build_lru(D, c["hidden"], mlp_hidden=c.get("mlp_hidden"),
+                                                    chrono=c.get("chrono", True), freeze_decay=True,
+                                                    real_decay=True, chrono_tmax=c.get("chrono_tmax", 2048.0),
+                                                    device=dev), "stateful"),
     "esn": (lambda D, c, dev: build_esn(D, c["reservoir"], spectral_radius=c.get("spectral_radius", 0.9),
                                         leak=c.get("leak", 0.3), tau_max=c.get("tau_max", 2048.0),
                                         seed=c.get("seed", 0), device=dev), "esn"),

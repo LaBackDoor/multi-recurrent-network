@@ -1,0 +1,560 @@
+\documentclass[10pt]{article} % For LaTeX2e
+\usepackage{tmlr}
+% If accepted, instead use the following line for the camera-ready submission:
+%\usepackage[accepted]{tmlr}
+% To de-anonymize and remove mentions to TMLR (for example for posting to preprint servers), instead use the following:
+%\usepackage[preprint]{tmlr}
+
+% Optional math commands from https://github.com/goodfeli/dlbook_notation.
+\input{math_commands.tex}
+
+\usepackage{hyperref}
+\usepackage{url}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amssymb}
+\usepackage{amsthm}
+\theoremstyle{definition}
+\newtheorem{researchquestion}{RQ}
+\usepackage{cleveref}
+\crefname{researchquestion}{RQ}{RQs}\Crefname{researchquestion}{RQ}{RQs}
+\crefname{figure}{Figure}{Figures}\Crefname{figure}{Figure}{Figures}
+\crefname{table}{Table}{Tables}\Crefname{table}{Table}{Tables}
+\crefname{equation}{Equation}{Equations}\Crefname{equation}{Equation}{Equations}
+\crefname{section}{Section}{Sections}\Crefname{section}{Section}{Sections}
+
+% Local macros
+\newcommand{\enmse}{\operatorname{eNMSE}}
+% Model and baseline names: defined here so a single edit renames them everywhere.
+\newcommand{\mrngeom}{\texttt{mrn\_geom}}
+\newcommand{\mrnmlp}{\texttt{mrn\_mlp}}
+\newcommand{\mrkan}{\texttt{mrkan}}
+\newcommand{\gru}{GRU}
+\newcommand{\lstm}{LSTM}
+\newcommand{\chronogru}{chrono-GRU}
+\newcommand{\chronolstm}{chrono-LSTM}
+\newcommand{\esn}{ESN}
+\newcommand{\tcn}{TCN}
+\newcommand{\har}{HAR}
+\newcommand{\harlog}{HAR-log}
+
+\title{A Fixed Multi-Timescale Memory Buys Fewer Training Steps, Not a Capability Gain}
+
+% Authors are anonymized automatically by the tmlr package
+% (submission mode). Do not add an \author block before acceptance.
+
+\def\month{MM}  % Insert correct month for camera-ready version
+\def\year{YYYY} % Insert correct year for camera-ready version
+\def\openreview{\url{https://openreview.net/forum?id=XXXX}} % Insert correct link to OpenReview for camera-ready version
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+A fixed \emph{multi-timescale memory}, a bank of leaky-integrator (exponential moving average) traces at geometrically spaced, non-learned time constants read into a learned network, is a widely used inductive bias for long-range temporal tasks. We ask what, if anything, this popular bias actually buys over well-tuned gated RNNs, separating three benefits that are routinely conflated: higher accuracy (capability), fewer gradient updates at fixed data (update efficiency), and less training time (wall-clock efficiency). We answer on a white-box synthetic task constructed so that the Bayes-optimal predictor provably requires memory beyond the affordable input window ($L{\approx}625$ in our setup), against parameter-matched, chrono-initialised baselines run to convergence at their best learning rates. The answer has three parts. Fewer training steps: yes. The mechanism reaches near-Bayes accuracy in a median 116 epochs versus 458 for the \gru{}, ${\approx}4\times$ fewer gradient updates, uniform in direction across all ten task instances (a one-sided sign test gives $p \approx 0.001$ against the \gru{} and against the \lstm{}) and at least $3.9\times$ under every baseline learning rate on our extended five-rate grid. A capability gain: no. The mechanism plateaus lower than a best-tuned \gru{} on all ten instances, but by a small and uniform margin (${\approx}0.017$ pooled excess normalised MSE) that never reaches our capability threshold of $0.05$ (the width of the near-Bayes band itself) over each baseline on a majority of instances at convergence: it learns faster, then lands essentially where the baseline lands, not somewhere the baseline cannot reach. Less wall-clock: no. In our (un-fused) implementation the recurrence is ${\approx}99\times$ slower per epoch, so reaching equal accuracy costs ${\approx}25\times$ more wall-clock time, and because the per-update arithmetic is comparable to the \gru{}'s this gap is kernel fusion, not a fundamental cost. Two further checks bound the claim: a spline (KAN) readout on the same memory does no better than a plain MLP readout, and on real realized-volatility forecasting (Oxford-Man panel) the mechanism is non-inferior to the \har{} incumbent on 4/4 assets but beats neither \har{} nor a generic \gru{}, though the update-efficiency direction partly carries over there too (faster to plateau on 3 of 4 assets). In this minimal form, the bias buys fewer training steps, not a capability gain, and pays for them in wall-clock. We release the task, its analytic window-optimal floor, and the full protocol as KT-R, a benchmark on which the same three-way question can be asked of other temporal inductive biases.
+\end{abstract}
+
+\section{Introduction}
+\label{sec:intro}
+
+Fixed multi-timescale memory (a bank of leaky-integrator traces whose time constants are set in advance rather than learned) is among the oldest and most frequently revived inductive biases for long-range temporal modelling \citep{leaky_rnn}. Close relatives include gate initialisations chosen to span a task's timescales \citep{chrono_init} and the fixed or structured timescale spectra of state-space sequence models \citep{ssm}. Claims that such biases ``help on long-range tasks'' are common. What is usually missing is a controlled statement of \emph{what kind} of help. Three benefits are routinely conflated:
+\begin{itemize}
+\item \textbf{capability}: the biased model reaches an accuracy that a well-tuned baseline cannot reach at all;
+\item \textbf{update efficiency}: it reaches the same accuracy in fewer gradient updates at fixed data;
+\item \textbf{wall-clock efficiency}: it reaches the same accuracy in less compute time.
+\end{itemize}
+These are very different properties with very different practical implications, and typical evaluations cannot distinguish them: baselines are stopped before convergence, budgets are quoted in incommensurable units (epochs for one model, hours for another), time-to-accuracy statistics are computed over the lucky subset of runs that happen to reach the target, and results are reported on a single task instance.
+
+This paper makes the distinction operational for one specific, minimal instantiation of the bias: a fixed geometric ladder of exponential-moving-average (EMA) traces feeding a single learned sigmoid layer (\cref{sec:method}). We organise the study around five research questions, stating for each, before the evidence, what an affirmative answer would have to show.
+
+\begin{researchquestion}\label{rq:capability}
+Does a fixed multi-timescale memory let a recurrent network reach an accuracy a well-tuned, chrono-initialised gated RNN cannot?
+\end{researchquestion}
+The criterion we adopt for a yes: the mechanism must beat each baseline by at least 0.05 in excess NMSE (the metric of \cref{sec:metric}) on a majority of task instances at convergence.
+
+\begin{researchquestion}\label{rq:updateeff}
+If not, does it reach the same accuracy in fewer gradient updates at fixed data?
+\end{researchquestion}
+The accuracy bar here is the near-Bayes target of \cref{sec:metric}; the time-to-target analysis itself was specified mid-study, a provenance we disclose and manage by separating exploratory from confirmatory task instances (\cref{sec:ktr-results-eff}).
+
+\begin{researchquestion}\label{rq:wallclock}
+Does any such update-efficiency advantage translate into less training wall-clock?
+\end{researchquestion}
+We answer from measured per-epoch training costs, so the verdict is a statement about the implementations as they exist rather than an asymptotic claim.
+
+\begin{researchquestion}\label{rq:readout}
+Does a spline (KAN) readout on the same memory improve on a plain MLP readout?
+\end{researchquestion}
+The criterion we adopt for a yes: the spline must beat an MLP control that shares the identical memory, at matched parameter count and training budget.
+
+\begin{researchquestion}\label{rq:realdata}
+On real realized-volatility forecasting, does the mechanism beat the \har{} incumbent or generic chrono-RNNs?
+\end{researchquestion}
+The criterion we adopt composes non-inferiority to \har{} within a per-asset margin (on all four assets) with a statistically significant advantage over the generic RNNs on a majority (at least $3/4$) of assets.
+
+We answer these questions with an evaluation designed so that failure is a reportable outcome. Concretely, we adopt explicit criteria the mechanism must meet to claim a win, run the baselines to \emph{convergence} at their \emph{best} learning rate, measure cost in \emph{gradient updates at fixed data} (not wall-clock, and not undertrained snapshots), guard time-to-target statistics against survivorship, and report exactly what survives, including the criteria that are not met.
+
+\textbf{Contributions.}
+\begin{itemize}
+\item \textbf{A white-box synthetic benchmark (KT-R)} for beyond-window memory with an \emph{analytic} window-optimal floor, so that ``this task requires memory beyond any length-$L$ input window'' is provable rather than asserted, together with an excess-NMSE metric that equals 0 at the Bayes floor (\cref{sec:ktr-setup}).
+\item \textbf{A controlled positive answer to \cref{rq:updateeff}:} the multi-timescale memory is a ${\sim}4\times$ \emph{gradient-update efficiency} bias (median 116 vs.\ 458 epochs to near-Bayes accuracy against a parameter-matched, chrono-initialised \gru{} at its best learning rate), uniform in direction across all ten task instances (sign test $p = 0.001$) and across the entire five-rate baseline learning-rate grid (\cref{sec:ktr-results}).
+\item \textbf{Equally controlled negative answers to \cref{rq:capability,rq:wallclock,rq:readout,rq:realdata}:} the bias is \emph{not} a capability advantage (the capability criterion is met on none of the ten instances at convergence; plateaus differ by only 0.004--0.039 excess-NMSE per instance, pooled ${\approx}0.017$); it is \emph{not} a wall-clock advantage (${\sim}25\times$ slower to equal accuracy); a spline/KAN readout adds nothing over an MLP readout; and on real realized-volatility forecasting the mechanism achieves parity with the \har{} incumbent, not superiority (\cref{sec:ktr-results,sec:rv}).
+\item \textbf{A reusable protocol:} we release the benchmark, decision criteria, and analysis pipeline as an evaluation that other claimed temporal inductive biases can be run through; the analytic optimum and explicit criteria make genuine failures observable.
+\end{itemize}
+
+The honest one-sentence summary of everything that follows is: \emph{the multi-timescale bias trades compute for update efficiency at fixed data}. Of the five questions above, only \cref{rq:updateeff} receives a yes.
+
+\section{The mechanism, its variants, and its controls}
+\label{sec:method}
+
+\subsection{The multi-timescale memory network (MRN)}
+\label{sec:mechanism}
+
+The mechanism under test (\cref{fig:arch}) is deliberately minimal: a three-layer network (an input layer of dimension $D$, one hidden layer of width $H$ with a logistic-sigmoid activation, and a linear output) augmented with \emph{memory banks} attached to the input and to the hidden activations. A bank holds $K$ traces $\vm_{i}$ ($i = 0, \dots, K{-}1$); each trace is an exponential moving average (a leaky integrator, equivalently a sluggish diagonal state-space update) of its source signal $\vs_t$ with a \emph{fixed} per-trace rate $r_i$:
+\begin{equation}
+\vm_{i,t} \;=\; r_i\,\vs_t \;+\; (1 - r_i)\,\vm_{i,t-1}.
+\label{eq:ema}
+\end{equation}
+The input bank integrates $\vs_t = \vx_t$; the hidden bank integrates the previous step's hidden activations $\vs_t = \vh_{t-1}$. There are no other recurrent weights, so all temporal context in the network flows through the fixed-rate traces.
+
+The rates form a fixed \emph{geometric} ladder, $r_i = 2^{-i}$ for $i = 0, \dots, 11$ (hence the variant name \mrngeom): the effective time constant $\tau_i \approx 1/r_i$ doubles down the ladder, so the $K = 12$ traces span time constants from ${\approx}1$ up to a reach of ${\approx}2^{11} = 2048$ steps at fixed, non-learned settings. (For contrast, a linear ladder $r_i = (i+1)/K$ reaches far shorter horizons at the same $K$.) Each trace is read into the hidden layer through its own \emph{learned} linear projection $\mW^{(B)}_i$, and the contributions are summed:
+\begin{equation}
+\vh_t \;=\; \sigma\!\Big( \mW_{\mathrm{in}}\,\vx_t + \vb + \sum_{B \in \{\mathrm{in},\,\mathrm{hid}\}} \sum_{i=0}^{K-1} \mW^{(B)}_i\, \vm^{(B)}_{i,t} \Big),
+\qquad
+\hat{y}_t \;=\; \vw_{\mathrm{out}}^\top \vh_t + b_{\mathrm{out}}.
+\label{eq:mrn}
+\end{equation}
+
+\textbf{What is learned vs.\ what is fixed.} Learned: the input weights $\mW_{\mathrm{in}}$, the output weights $\vw_{\mathrm{out}}$, the biases, and the memory projections $\mW^{(B)}_i$. Fixed and never learned: the time constants $r_i$. The inductive bias therefore lives entirely in \emph{where the network is forced to look in time}; the readout of that memory is fully learned. We emphasise two things the mechanism does \emph{not} contain: no learned timescales, and no spline or MLP transformations on the memory edges: \mrngeom{} uses plain linear memory projections and a linear output readout. The hidden layer is a \emph{learned nonlinearity}, and this matters: the mechanism is not a linear readout on fixed features, and the echo-state control in \cref{sec:ktr-results-readout} shows the learned hidden layer is load-bearing.
+
+\textbf{Training.} All models are trained with truncated backpropagation through time (full gradient connectivity across the truncation window) using Adam \citep{adam}, a reduce-on-plateau learning-rate schedule annealing down to a $10^{-6}$ floor, and early stopping on validation loss.
+
+\begin{figure}[t]
+\begin{center}
+\includegraphics[width=0.82\linewidth]{figures/architecture.pdf}
+\end{center}
+\caption{The multi-timescale memory network (MRN). Memory banks of $K{=}12$ leaky-integrator traces (\cref{eq:ema}) at fixed, geometrically spaced rates $r_i = 2^{-i}$, $i = 0, \dots, 11$, are attached to the input and to the hidden activations, spanning effective time constants from ${\approx}1$ to ${\approx}2^{11} = 2048$ steps. Each trace enters the single sigmoid hidden layer through a learned linear projection, and a linear readout produces the prediction (\cref{eq:mrn}). Learned components: input, output, and memory-projection weights. Fixed components: the time constants. There are no other recurrent weights.}
+\label{fig:arch}
+\end{figure}
+
+\subsection{Readout variants: is the spline doing the work?}
+\label{sec:readouts}
+
+To test whether an expressive readout, rather than the memory itself, drives performance, we compare three variants that share the identical multi-timescale memory and differ \emph{only} in the output map: \mrngeom{} with a \textbf{linear} readout (the primary variant), \mrnmlp{} with an \textbf{MLP} readout (control), and \mrkan{} with a \textbf{spline/KAN} readout \citep{kan} (the elaboration under test). The MLP and spline readouts are parameter-starved at the smallest tier, so this three-way readout comparison is run at its own medium (${\approx}17$k-parameter) tier and reported separately, in \cref{sec:ktr-results-readout}; the main baseline comparison holds all models at the small tier.
+
+\subsection{Baselines}
+\label{sec:baselines}
+
+\textbf{Chrono-initialised \gru{} and \lstm{}.} Gated RNNs \citep{gru,lstm}, parameter-matched to the MRN at the small (${\approx}5$k-parameter) tier (${\approx}$4.8--5.1k parameters), with chrono initialisation \citep{chrono_init}: gate biases are set so that the initial retention time constants span the task's timescales ($t_{\max} \approx 2048$). The baselines are thus given the \emph{same} multi-timescale prior through their gates, making the comparison bias-vs-bias rather than bias-vs-nothing. Both use fused cuDNN kernels and are fast per epoch.
+
+\textbf{Multi-leak echo-state network (\esn{}).} A \emph{fixed} random recurrent reservoir with multiple leak rates and an \emph{optimal linear readout} \citep{esn}, i.e., exactly ``fixed multi-timescale bank $+$ linear readout.'' This control isolates the contribution of the MRN's learned hidden layer.
+
+\textbf{Temporal convolutional network (\tcn{}).} A convolutional model \citep{tcn} with a fixed receptive field: a strictly \emph{windowed} predictor, used to empirically corroborate the analytic window floor of \cref{sec:ktr-setup}.
+
+\section{KT-R: a synthetic integration benchmark}
+\label{sec:ktr-setup}
+
+\subsection{Task construction}
+\label{sec:task}
+
+The KT-R task (\cref{fig:task}) is built to make ``requires beyond-window memory'' a theorem rather than a claim. The input is a $D{=}8$-dimensional white-noise stream. Three latent targets $u_1, u_2, u_3$ are \emph{unit-variance EMAs} of channels of the input at \emph{off-ladder} time constants, deliberately not on the model's geometric ladder, so the ladder cannot trivially contain the exact truth. The observed target is a nonseparable nonlinear mixture with Gaussian observation noise:
+\begin{equation}
+y_t \;=\; u_{1,t}\, u_{3,t} \;+\; \tanh\!\big(2\, u_{2,t}\big) \;+\; \sigma_{\varepsilon}\, \varepsilon_t,
+\qquad \varepsilon_t \sim \mathcal{N}(0, 1).
+\label{eq:task}
+\end{equation}
+
+\textbf{Beyond-window construction.} The slowest truth timescale $\tau_3$ is placed in the gap between the largest \emph{affordable} input window ($L \approx 625$) and the ladder's reach (${\approx}2048$). A model restricted to a length-$L$ window therefore provably cannot recover $u_3$, and there is an analytic \textbf{window-optimal floor}: a Bayes-within-window error that no windowed model can beat, whatever its capacity or training budget (derivation sketch in Appendix~\ref{app:floor}). A \emph{window-floor validity constraint} ensures the two fastest truth EMAs are recoverable within the window (their beyond-window tails decay below $10^{-3}$ at $L$), so the floor is a true Bayes-within-window quantity driven by the unresolvable slow component.
+
+\textbf{Instances and seeds.} We use \textbf{10 frozen task instances} (different hash-seeded off-ladder timescale draws) $\times$ \textbf{5 initialisation seeds} $=$ 50 runs per model. Three instances formed the original set; the remaining seven were added during revision, drawn by the \emph{same} deterministic hash rule with no selection over the draws, so the extension cannot cherry-pick favourable instances. Because the 5 seeds within an instance share that instance's frozen data, \emph{the independent unit is $N{=}10$ instances}, not 50 runs; we flag this everywhere it matters and never treat 50 as the sample size.
+
+\begin{figure}[t]
+\begin{center}
+\includegraphics[width=0.9\linewidth]{figures/task.pdf}
+\end{center}
+\caption{KT-R task construction. The target (\cref{eq:task}) is a nonseparable function of three unit-variance EMAs of a white $D{=}8$ input stream at hash-seeded, off-ladder time constants. The slowest truth timescale $\tau_3$ is placed beyond the largest affordable input window ($L \approx 625$) but within the memory ladder's reach (${\approx}2048$), so every length-$L$ windowed model is capped by an analytic window-optimal floor; a validity constraint keeps the two fastest EMAs recoverable within the window (tails below $10^{-3}$ at $L$), making the floor a genuine Bayes-within-window quantity.}
+\label{fig:task}
+\end{figure}
+
+\subsection{Metric: excess NMSE}
+\label{sec:metric}
+
+All results are reported as \emph{excess normalised MSE},
+\begin{equation}
+\enmse \;=\; \frac{\mathrm{MSE} - \sigma_{\varepsilon}^{2}}{\Var(y) - \sigma_{\varepsilon}^{2}},
+\label{eq:enmse}
+\end{equation}
+which equals 0 at the Bayes-optimal (irreducible-noise) floor and 1 at the variance baseline. The noise level is set so that the raw Bayes NMSE is $0.10$ (10\% irreducible). We define \textbf{near-Bayes} as $\enmse \leq 0.05$.
+
+\subsection{Protocol: the confound controls}
+\label{sec:protocol}
+
+The protocol is designed around the failure modes listed in \cref{sec:intro}.
+
+\textbf{Learning curves to plateau.} Validation eNMSE is logged every epoch until plateau for every run.
+
+\textbf{The mechanism is fully converged.} \mrngeom{} uses learning rate 0.02, selected by validation MSE on a $\{0.005, 0.01, 0.02\}$ grid, with a budget of 800 epochs and patience 150. 49 of its 50 runs early-stopped (only 1 hit the 800-epoch cap), so the mechanism's plateau is a converged plateau, not a budget artifact.
+
+\textbf{The baselines are favoured.} \gru{} and \lstm{} are swept over a \emph{wider} five-rate grid $\{0.001, 0.002, 0.005, 0.01, 0.02\}$ (extended below the mechanism's grid during revision) at 3000 epochs with patience 300, roughly $4\times$ the mechanism's epoch budget and $2\times$ its patience. For each baseline we report its \textbf{fastest learning rate among those reaching the near-Bayes target in a majority of runs}, so the reported speed is not a survivorship artifact of a rarely-reaching rate: the most baseline-favourable choice for a time-to-target comparison.
+
+\textbf{Reach-aware, anti-survivorship time-to-target.} A median ``epochs-to-target'' is a valid typical-run statistic only when a \emph{majority} of runs reach the target; a median over a minority-reaching subset is survivorship-optimistic. We therefore select the majority-reaching learning rate where one exists, report reach counts alongside every median, and use a \textbf{held-10} crossing: a run reaches a target only when its validation eNMSE stays at or below the target for 10 consecutive epochs, not on a lucky single-epoch dip.
+
+\textbf{Epochs are gradient updates.} One epoch is 29 gradient updates on byte-identical data for every model (a single shared trainer with no architecture-specific branch), so ``epochs to target'' \emph{is} a gradient-update count at fixed data, and the cross-architecture comparison is a genuine gradient-update-efficiency comparison, not a batch-size artifact. Full hyperparameters for all models are listed in Appendix~\ref{app:hyper}.
+
+\section{KT-R results}
+\label{sec:ktr-results}
+
+The order of this section follows the argument. We first verify that KT-R has the structure it was built to have, so that beating a windowed model means something (\cref{sec:ktr-results-window}). We then establish the one benefit the memory demonstrably delivers, update efficiency (\cref{rq:updateeff}; \cref{sec:ktr-results-eff}), and spend the remainder of the section bounding it with the same level of control: it is not a capability advantage (\cref{rq:capability}; \cref{sec:ktr-results-cap}), not a wall-clock advantage (\cref{rq:wallclock}; \cref{sec:ktr-results-clock}), and not improved by elaborating the readout (\cref{rq:readout}; \cref{sec:ktr-results-readout}).
+
+\subsection{The task genuinely requires beyond-window memory}
+\label{sec:ktr-results-window}
+
+The analytic window-optimal floor is ${\approx}0.284 / 0.235 / 0.290$ eNMSE on the three original instances (instances 0--2). The windowed \tcn{} of \cref{sec:baselines} measures $0.371 / 0.297 / 0.330$: near, but necessarily above, its floor. The mechanism reaches ${\approx}0.02$--$0.03$: an order of magnitude \emph{below} the window ceiling. Crucially, this separation is \textbf{budget-independent}: a windowed model can only improve \emph{toward} its floor, and the floor is a proven cap. KT-R is therefore a real beyond-window test, and the mechanism exploits beyond-window structure.
+
+One caveat, stated up front because it motivates everything that follows: a well-trained \gru{} \emph{also} beats the window floor (plateau ${\approx}0.041$). Beyond-window competence is \emph{not unique} to the mechanism, so the interesting question is not whether the mechanism can use long memory, but whether it gets there with any advantage over a well-tuned gated baseline. That is exactly the split between \cref{rq:capability} and \cref{rq:updateeff}, and we take the update-efficiency question first, because it is the one that receives a positive answer.
+
+\subsection{What the memory buys: near-Bayes accuracy in ${\sim}4\times$ fewer gradient updates}
+\label{sec:ktr-results-eff}
+
+\Cref{rq:updateeff} asks whether the memory shortens training at fixed data. It does, and this subsection quantifies by how much, how uniformly, and with what caveats. \Cref{tab:eff} reports median epochs to first (held-10) reach of a target validation eNMSE, with the \gru{} at its best (fastest majority-reaching) learning rate; \cref{fig:curves} shows the underlying learning curves. At the near-Bayes target (0.05), \mrngeom{} arrives in a median 116 epochs (43/50 runs reach) versus 458 for the \gru{} (34/50): \textbf{${\sim}3.9\times$ fewer gradient updates}. The advantage \emph{widens at tighter tolerances} ($5.4\times$ at 0.04; at 0.03 the mechanism reaches in 29/50 runs while the \gru{} reaches in 3/50). Part of that widening, however, is a \textbf{composition shift}, which we state plainly: at targets 0.04 and 0.03 the hardest instance (instance 0, whose plateaus sit near the 0.05 line) drops out of the reacher set, so tighter targets increasingly compare the models on the instances where the mechanism is strongest.
+
+\begin{table}[t]
+\caption{Median gradient-update epochs to first reach a target validation eNMSE on KT-R (held-10 crossing; 1 epoch $=$ 29 gradient updates on byte-identical data for every model). $n$ $=$ number of the 50 runs (10 instances $\times$ 5 seeds) that reach the target; medians are over reaching runs. \gru{} at its best (fastest majority-reaching) learning rate (0.005). \emph{Italicised} \gru{} medians (targets 0.04, 0.03) are over fewer than a majority ($<26/50$) of runs and are therefore survivorship-optimistic (they \emph{understate} the mechanism's advantage). The wall-clock column converts with the measured per-epoch costs of \cref{sec:ktr-results-clock} and shows the mechanism loses on compute even where it wins on updates.}
+\label{tab:eff}
+\begin{center}
+\small
+\begin{tabular}{lcccl}
+\toprule
+Target eNMSE & \mrngeom{} epochs ($n$) & \gru{} epochs ($n$) & Update ratio & Wall-clock at equal accuracy \\
+\midrule
+0.10 & 79 (49) & 128 (49) & $1.6\times$ & \gru{} ${\sim}61\times$ faster \\
+0.07 & 94 (47) & 235 (45) & $2.5\times$ & \gru{} ${\sim}40\times$ faster \\
+\textbf{0.05 (near-Bayes)} & \textbf{116 (43)} & \textbf{458 (34)} & $\mathbf{3.9\times}$ & \gru{} ${\sim}25\times$ faster \\
+0.04 & 126 (37) & \emph{678} (25) & \emph{$5.4\times$} & \gru{} ${\sim}18\times$ faster \\
+0.03 & 153 (29) & \emph{1232} (3) & \emph{${\sim}8\times$} & (\gru{} reaches in only 3/50) \\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{table}
+
+\begin{figure}[t]
+\begin{center}
+\includegraphics[width=0.85\linewidth]{figures/sample_efficiency.pdf}
+\end{center}
+\caption{KT-R learning curves: median validation eNMSE (bands: IQR) versus training epoch, pooled over 10 instances $\times$ 5 seeds, log--log axes; 1 epoch $=$ 29 gradient updates on byte-identical data for every model. \mrngeom{} (lr 0.02, plateau 0.024) versus \chronogru{} (lr 0.005, plateau 0.041) and \chronolstm{} (lr 0.005, plateau 0.038), each baseline at its best learning rate, with held-10 crossings. The dashed line is the near-Bayes target ($\enmse = 0.05$): the mechanism crosses it in a median 116 epochs versus 458 for the \gru{} (\cref{tab:eff}), after which both plateau within ${\approx}0.017$ pooled eNMSE of each other (\cref{sec:ktr-results-cap}).}
+\label{fig:curves}
+\end{figure}
+
+\textbf{Per-instance breakdown ($N{=}10$): a significant, uniform direction.} \Cref{tab:perinst} gives the per-instance picture across all ten frozen instances (three original, seven added deterministically for this extension). The \emph{speed direction is uniform across all ten instances}: the mechanism is faster on every instance against \emph{both} baselines (a $10/10$ sign test in each comparison), so the pooled ${\sim}4\times$ is not a pooling or Simpson-style artifact. On reach frequency it is at least as reliable as the \gru{} on all ten instances, and as the \lstm{} on nine of ten (the exception is instance 4, where the \lstm{} reaches $4/5$ vs the mechanism's $3/5$, though the mechanism is still faster there among the runs that reach). That single reach exception does not touch the speed result: under a censored analysis that assigns every non-reaching seed the epoch cap (the most conservative treatment of the slow runs, which removes any survivorship advantage), the mechanism is faster on $10/10$ instances against \emph{both} baselines, instance 4 included (median $168$ vs the \lstm{}'s $725$ capped epochs). The per-instance ratios span $2.2$--$7.5\times$; the pooled median of 116 is \emph{not} typical of instance 0 (whose median reacher takes 300 epochs), which sits near the 0.05 line and gives the marginal ${\sim}5.5\times$. A one-sided sign test on the $N{=}10$ instances gives $p = 2^{-10} \approx 0.001$ against the \gru{} \emph{and} $p \approx 0.001$ against the \lstm{} (the mechanism is faster on 10/10 instances in both comparisons): the update-efficiency direction is now statistically significant, not merely uniform.
+
+\begin{table}[t]
+\caption{Per-instance breakdown at the near-Bayes target ($\enmse \leq 0.05$), all ten frozen instances (instances 3--9 added deterministically during revision). The independent unit is $N{=}10$ frozen instances; each row aggregates 5 initialisation seeds that share the instance's frozen data. ``Reach'' $=$ seeds attaining the target (held-10); ``plateau'' $=$ median best validation eNMSE; \gru{} at its best learning rate (0.005). Speed direction is uniform (MRN faster on every instance; reaching near-Bayes at least as often as the \gru{} on every instance), though instance 0 is marginal: both models plateau near the 0.05 line. One-sided sign test on $N{=}10$: $p \approx 0.001$ (MRN faster on 10/10; the same $p \approx 0.001$ holds against the \lstm{}, \cref{tab:perinst-lstm}).}
+\label{tab:perinst}
+\begin{center}
+\small
+\begin{tabular}{c ccc ccc l}
+\toprule
+ & \multicolumn{3}{c}{\mrngeom} & \multicolumn{3}{c}{\chronogru{} (best lr 0.005)} & \\
+\cmidrule(lr){2-4} \cmidrule(lr){5-7}
+Instance & epochs & reach & plateau & epochs & reach & plateau & Ratio \\
+\midrule
+0 & 300 & 3/5 & 0.048 & 1648 & 2/5 & 0.057 & ${\sim}5.5\times$ (marginal) \\
+1 & 113 & 5/5 & 0.023 & 465  & 5/5 & 0.034 & $4.1\times$ \\
+2 & 116 & 5/5 & 0.019 & 250  & 4/5 & 0.035 & $2.2\times$ \\
+3 & 156 & 3/5 & 0.038 & 555  & 3/5 & 0.043 & $3.6\times$ \\
+4 & 140 & 3/5 & 0.037 & 338  & 2/5 & 0.064 & $2.4\times$ \\
+5 & 86  & 5/5 & 0.020 & 396  & 5/5 & 0.040 & $4.6\times$ \\
+6 & 122 & 5/5 & 0.023 & 393  & 5/5 & 0.031 & $3.2\times$ \\
+7 & 95  & 5/5 & 0.017 & 712  & 2/5 & 0.050 & $7.5\times$ \\
+8 & 118 & 5/5 & 0.028 & 468  & 4/5 & 0.036 & $4.0\times$ \\
+9 & 106 & 4/5 & 0.017 & 490  & 2/5 & 0.056 & $4.6\times$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{table}
+
+\textbf{Analysis provenance.} Consistent with the discipline this paper argues for, we are explicit about how each analysis arose. The update-efficiency \emph{analysis} (epochs-to-target, the held-10 crossing rule, and the fastest-majority-reaching lr-selection rule) was specified mid-study, after we had observed that every decision criterion of the study (the capability margin of \cref{sec:ktr-results-cap}, the readout comparison of \cref{sec:ktr-results-readout}, and the composed real-data test of \cref{sec:rv-results}) had come out negative; it is therefore \emph{exploratory} on the three original instances (0--2) and \emph{confirmatory} on the seven instances (3--9) added in revision. Those seven were drawn by the same deterministic hash with no selection; the mechanism is faster on all seven, so a confirmation-only sign test gives $p = 2^{-7} \approx 0.008$, and pooling all ten gives $p \approx 0.001$. We report both so that exploration and confirmation remain separable.
+
+\textbf{Learning-rate robustness: the advantage is not an lr-selection artifact.} A standing objection to time-to-target comparisons is ``you picked the baseline's slow learning rate.'' We rule this out by \emph{extending} the grid below its original floor, adding rates 0.001 and 0.002 in response to review (Appendix~\ref{app:tables}, \cref{tab:lrsweep}). Across all five rates the \gru{}'s fastest median-epochs-to-target is at lr 0.005 (458 epochs, reached by a majority 34/50 of runs, so not survivorship-optimistic); the two new lower rates are \emph{slower} still (508 at lr 0.002, 700 at lr 0.001), confirming 0.005 is a genuine interior optimum rather than a grid-boundary pick. The mechanism's 116 is $3.9\times$ faster than the \gru{}'s own best case, and every other learning rate is slower (up to $12.5\times$ at lr 0.02). The efficiency advantage therefore holds at \textbf{$\geq 3.9\times$ under any baseline learning rate on our extended grid}, with the minimum attained at the \gru{}'s best rate.
+
+This settles \cref{rq:updateeff} in the affirmative: fewer gradient updates at fixed data, uniformly, significantly, and at every baseline learning rate. It is the only affirmative answer in this paper. The next three subsections establish, with the same level of control, why every other question about the synthetic task comes out negative.
+
+\subsection{What it does not buy: a capability advantage}
+\label{sec:ktr-results-cap}
+
+Arriving at near-Bayes accuracy sooner is not the same as arriving somewhere the baseline cannot; that is the distinction \cref{rq:capability} draws. At convergence, the best validation eNMSE (median [IQR] over runs, all ten instances) is $0.0237$ $[0.019, 0.036]$ for \mrngeom{}, $0.0412$ $[0.034, 0.055]$ for the \gru{} at its best learning rate, and $0.0382$ $[0.030, 0.053]$ for the \lstm{}. The mechanism plateaus lower on \emph{all ten} instances, and that direction is uniform (a one-sided sign test on the plateau ordering gives $p = 2^{-10} \approx 0.001$): we are \emph{not} claiming the two models are equally accurate. We are claiming the gap is small. It is only $0.004$--$0.039$ eNMSE per instance (pooled ${\approx}0.017$), everywhere \emph{below} our capability margin, and shrinks further, to ${\approx}0.011$, if the \gru{} is instead granted its best-\emph{plateau} rate (lr 0.002, plateau $0.035$). Our capability criterion requires \emph{the champion to beat each baseline by $\geq 0.05$ eNMSE on a majority of instances at convergence} ($\geq 2/3$ on the original three; $\geq 6/10$ at $N{=}10$). We set the threshold at $0.05$ because that is the width of the near-Bayes band itself (\cref{sec:metric}): a \emph{capability} advantage, as opposed to a smaller quantitative edge, should mean the mechanism reaches near-Bayes accuracy while the baseline sits a full band worse. It is met on \textbf{0/10} instances (and on 0/3 of the original three): the \gru{}'s plateau is consistently higher but everywhere by less than a near-Bayes band, so the difference is a small quantitative edge, not a capability advantage. A reader who prefers a stricter margin can read it off the per-instance gaps directly ($0.004$--$0.039$). The answer to \cref{rq:capability} is no.
+
+\textbf{Held-out test eNMSE confirms the validation plateaus.} On the three original instances, for which a held-out test split was retained, the median [IQR] test-set eNMSE is $0.026$ $[0.022, 0.032]$ for \mrngeom{} (three-instance validation plateau $0.025$), $0.042$ $[0.037, 0.050]$ for the \gru{} (validation $0.036$), and $0.041$ $[0.038, 0.049]$ for the \lstm{} (validation $0.039$). The mechanism remains near-Bayes ($\enmse \leq 0.05$) on the test split, and the plateau gap persists (${\approx}0.013$--$0.016$ eNMSE), still below the $0.05$ capability margin, so the capability negative holds on held-out data. The seven revision instances (3--9) were run as a learning-curve study that logged validation only; the close validation--test agreement on instances 0--2 is our check that validation is not optimistic here.
+
+We also withdraw an earlier positive reading. At a fixed budget of 80 epochs, the capability criterion had \emph{passed} on 3/3 instances. That pass was a \textbf{differential-undertraining artifact}: at 80 epochs the baselines were far from converged, so a fixed-epoch snapshot flattered the fast-learning mechanism. Under the convergence protocol of \cref{sec:protocol} the margin falls below the threshold on every instance. We report the withdrawal explicitly because fixed-budget comparisons are common practice and, in our own study, produced a qualitatively wrong conclusion, which is precisely the failure mode our evaluation protocol exists to catch.
+
+\subsection{What it does not buy: a wall-clock advantage, in our (un-fused) implementation}
+\label{sec:ktr-results-clock}
+
+If updates were the whole story, \cref{rq:wallclock} would follow immediately from \cref{rq:updateeff}; it does not, because the two models pay very different prices per update. The mechanism's recurrence is an un-fused Python timestep loop; the \gru{}/\lstm{} baselines run on fused cuDNN kernels. The mechanism trains \textbf{${\sim}99\times$ slower per epoch} than the \gru{} (median measured per-epoch costs of $12.32$ vs.\ $0.124$\,s/epoch over all ten instances, on an NVIDIA L40; the \gru{}'s sub-$0.15$\,s cuDNN epoch is small enough that this ratio carries measurement noise, but the order of magnitude is robust). Consequently, at equal near-Bayes accuracy the mechanism costs \textbf{${\sim}25\times$ more training wall-clock time} ($116 \times 12.32$\,s vs.\ $458 \times 0.124$\,s; last column of \cref{tab:eff}). The efficiency claim of \cref{sec:ktr-results-eff} is strictly about \emph{gradient updates at fixed data}, not compute. The gap is one of kernel quality, not arithmetic: at the small tier the mechanism's per-update FLOP count is comparable to the \gru{}'s (both are dominated by a handful of dense projections of similar size), so with 29 updates per epoch the two do similar work per epoch and differ mainly in fusion. Converting the update efficiency into a wall-clock win would require a fused kernel. The input-bank traces are fixed-rate EMAs of the input, so they are in principle computable by a parallel scan or depthwise convolution ahead of time; the hidden-bank traces are EMAs of the recurrent hidden activations and remain intrinsically sequential, exactly as in any RNN, so a fully parallel implementation is not automatic. We did not build a fused kernel, so the ${\sim}99\times$/${\sim}25\times$ figures are an implementation property, not an intrinsic lower bound on the mechanism's compute. For the implementations as they exist, the answer to \cref{rq:wallclock} is no.
+
+\subsection{Readout ablations: the spline adds nothing, the learned hidden layer is load-bearing}
+\label{sec:ktr-results-readout}
+
+\textbf{The spline readout does not beat the MLP readout.} \Cref{rq:readout} asks whether the spline elaboration earns its place on this memory. It does not. At the medium (${\approx}17$k-parameter) tier, with both readouts trained at the identical matched budget, the spline readout (\mrkan, \cref{sec:readouts}) does \emph{not} beat the MLP-readout control (\mrnmlp). \Cref{tab:gatek} gives the per-instance median test eNMSE: the MLP readout is better on all three instances (significantly on instances 0 and 1, a near-tie on instance 2), so the MLP readout is at least as good as the spline, and the spline never beats a plain MLP at matched budget. The answer to \cref{rq:readout} is no. \emph{The multi-timescale memory carries the result; the KAN elaboration is superfluous.} This negative is robust and, we believe, useful: spline readouts are an increasingly popular elaboration, and here they buy nothing.
+
+\begin{table}[t]
+\caption{Spline-versus-MLP readout comparison at the medium (${\approx}$17k-parameter) tier, both readouts trained at the identical matched budget. Entries are median test eNMSE per task instance. The MLP readout is better on all three instances (significantly on instances 0 and 1; a near-tie on instance 2): the spline never beats a plain MLP at matched budget. Absolute values reflect the shorter matched budget used for this comparison; the load-bearing quantity is the relative ordering (MLP $\geq$ spline).}
+\label{tab:gatek}
+\begin{center}
+\small
+\begin{tabular}{lccc}
+\toprule
+Readout & Instance 0 & Instance 1 & Instance 2 \\
+\midrule
+MLP (\mrnmlp) & 0.150 & 0.143 & 0.235 \\
+spline/KAN (\mrkan) & 0.167 & 0.188 & 0.243 \\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{table}
+
+\textbf{Reconciling the readout ordering across parameter budgets.} At the small (${\approx}$5k) tier the \emph{linear} readout (\mrngeom) is the champion because the spline and MLP readouts are parameter-starved there (the spline alone needs ${\approx}$5.8k parameters); only at the medium (${\approx}$17k-parameter) tier do they have room, and there the spline still does not beat the MLP. The absolute eNMSE values at this tier reflect the shorter matched budget used for the readout comparison; the load-bearing quantity is the \emph{relative} ordering (MLP $\geq$ spline), which is what our readout criterion tests.
+
+\textbf{The \esn{} control: the learned hidden layer is load-bearing.} The multi-leak \esn{}, a fixed multi-timescale bank (a single 160-unit reservoir) with an \emph{optimal linear} readout, attains ${\approx}0.69$ eNMSE, an order of magnitude worse than the mechanism (its ridge readout is closed-form, so there is no training trajectory to plateau over). Near-Bayes accuracy is therefore not a fixed-feature/linear-projection artifact: the learned nonlinear (sigmoid) hidden layer that mixes the traces is essential. We do not sweep reservoir size; the claim is only that fixed random features with a linear readout, at this budget, do not reach near-Bayes.
+
+\section{Real data: realized-volatility forecasting}
+\label{sec:rv}
+
+KT-R was constructed to be the environment the bias prefers, and even there the memory buys only update efficiency. One question remains: \cref{rq:realdata} asks what the mechanism delivers on real data with plausibly multi-timescale structure, against an incumbent that is itself a hand-tuned member of the same bias family.
+
+\subsection{Setup}
+\label{sec:rv-setup}
+
+We test the mechanism where its bias should be at home: next-day \textbf{realized-variance forecasting} on a hash-pinned snapshot of the Oxford-Man realized library \citep{realized_vol}, scored by QLIKE \citep{qlike}, against the domain incumbent \textbf{\harlog{}} \citep{har_model} (heterogeneous autoregressive model on log realized variance, rolling 1008-day window). Headline assets are .SPX, .DJI, .FTSE, and .GDAXI at horizon $H{=}1$, in a 6 models $\times$ 4 assets $\times$ 5 seeds design covering the mechanism's linear and spline readouts (the MLP readout is a KT-R ablation and is not rerun here), the \chronogru{}/\lstm{} baselines, the \har{} incumbent, and a persistence reference. A spectral \emph{admission rule} (long-memory $\wedge$ smooth-ACF $\wedge$ no-seasonal-comb; Appendix~\ref{app:admission}) delimits, as a property of the series alone, where the bias should apply: it admits all realized-volatility assets and rejects seasonal negative controls (ETTh1). The out-of-sample test window is ${\approx}771$ daily observations per asset (2017-01-03 to 2020-01-31). We note that .SPX and .DJI are highly correlated US large-cap indices, so the four assets are not four independent panels. The neural models receive a single standardized input: the past log realized variance (log-rv5), matched to \har{}'s information set. They are chrono-initialised to the same $t_{\max}{=}2048$ ladder reach; all models share the KT-R trainer (Adam with reduce-on-plateau annealing and early stopping) and a QLIKE-selected learning rate on the $\{0.003, 0.01, 0.03\}$ grid.
+
+\textbf{Statistical protocol.} Significance is assessed with Diebold--Mariano tests with HAC variance (maximum lag at its default for the sample size $N$), aggregated across baselines with Holm correction at the panel level. The non-inferiority margin is set \emph{per asset}: $\delta = \max\!\big(0.05\,\mathrm{QLIKE}^{\mathrm{HAR}}_{\mathrm{val}},\; 2\sigma_{\mathrm{seed}}\big)$, a 5\% relative margin on the incumbent's validation QLIKE with a $2\sigma_{\mathrm{seed}}$ floor, not a single fixed constant. For $N{\approx}771$ and $H{=}1$ the Bartlett truncation is $\mathrm{max\_lag}=20$; under a task-matched equal-skill null (an AR(1)-persistent loss differential, $\phi{=}0.37$) the DM false-positive rate is 0.042, inside the $[0.03, 0.07]$ target, so the test is neither anti- nor over-conservative. The \textbf{primary} (deliverable) model is the linear-readout MRN of \cref{sec:mechanism}; an automatic validation-frozen selection rule is reported only as a \emph{secondary} robustness check (\cref{sec:rv-results}).
+
+\subsection{Results: parity with the incumbent, no win over the RNNs}
+\label{sec:rv-results}
+
+\textbf{The task is non-trivial.} We first confirm that the panel reproduces known reference behaviour: \har{} beats the persistence baseline on 4/4 assets (per-asset test QLIKE in \cref{tab:rv}), so failing to beat \har{} cannot be blamed on an uninformative task.
+
+\textbf{The mechanism is non-inferior to \har{}.} The primary linear-readout MRN (\mrngeom) is non-inferior to \har{} on \textbf{4/4} assets: on every asset the one-sided upper confidence bound on the QLIKE loss differential lies inside the per-asset margin $\delta$ (CI-upper $0.0037$--$0.0131$ vs $\delta \in [0.0096, 0.0176]$; \cref{tab:rvstats}), which is the formal non-inferiority criterion. The point differences are small and mixed in sign (\mrngeom{}$-$\har{} $\in [-0.0017, +0.0044]$), i.e.\ the mechanism is neither reliably better nor reliably worse than the incumbent. This is a modest bar, and we say so plainly: the \chronogru{}'s own point differences from \har{} ($\in [-0.0008, +0.0089]$; \cref{tab:rv}) also lie within $\delta$, so ``non-inferior to \har{}'' does not by itself single out the mechanism. It is a necessary check (a method that could not match the incumbent would be uninteresting), not a claimed advantage. Two disclosures qualify this result. First, a \emph{data-integrity note}: an earlier version of this experiment accidentally folded a held-out hyperparameter-selection seed into the final test means, producing both a spurious ``spline collapse'' and a spurious pass; all numbers reported here are from the clean re-run. Second, a \emph{selection-protocol note}: the \emph{secondary}, automatic rule that freezes the champion on validation QLIKE mis-selects the validation-overfitting spline variant on two assets: the spline wins validation and loses test (and that spline \emph{does} lose to the RNNs), so non-inferiority to \har{} fails under that automatic rule. We report the linear model as the primary result and the automatic rule as a robustness check; the fragility of automatic champion selection on noisy real-data validation is itself a finding.
+
+\begin{table}[t]
+\caption{Per-asset test QLIKE (lower is better) for next-day realized-variance forecasting at horizon $H{=}1$: mean over 5 seeds (\har{} and persistence are deterministic). The primary model, the linear-readout MRN, is non-inferior to the \harlog{} incumbent on 4/4 assets (the non-inferiority bound lies inside the per-asset margin $\delta$; \cref{tab:rvstats}) but does not beat it, and it does not significantly beat the stronger generic RNN (the \chronogru{}); the composed real-data criterion is therefore not met. Per-asset significance is in \cref{tab:rvstats}.}
+\label{tab:rv}
+\begin{center}
+\small
+\begin{tabular}{lcccc}
+\toprule
+Model & .SPX & .DJI & .FTSE & .GDAXI \\
+\midrule
+\harlog{} (incumbent)            & 0.2052 & 0.2028 & 0.2232 & 0.1449 \\
+MRN (\mrngeom, linear readout) & 0.2035 & 0.2072 & 0.2236 & 0.1437 \\
+\chronogru{}                     & 0.2101 & 0.2117 & 0.2238 & 0.1441 \\
+\chronolstm{}                    & 0.2175 & 0.2194 & 0.2285 & 0.1485 \\
+spline (\mrkan)                & 0.2404 & 0.2378 & 0.2264 & 0.1557 \\
+Persistence                    & 0.2606 & 0.2559 & 0.3827 & 0.2367 \\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{table}
+
+\begin{table}[t]
+\caption{Realized-volatility significance for the primary linear MRN (\mrngeom), horizon $H{=}1$, ${\approx}771$ out-of-sample days per asset, Diebold--Mariano with HAC variance ($\mathrm{max\_lag}=20$). Non-inferiority to \har{} passes on 4/4 (one-sided upper CI on the QLIKE differential below the per-asset margin $\delta$). Columns 4--5 give the QLIKE difference \mrngeom{}$-$baseline (negative $=$ mechanism better) and the one-sided DM $p$-value for the mechanism beating that baseline. Under Holm correction across the four vs-\lstm{} tests, the \lstm{} advantage clears $0.05$ on 2/4 assets (.SPX and .DJI at $0.004$; .GDAXI's raw $0.033$ becomes $0.066$ and no longer clears); no vs-\gru{} test clears $0.05$ raw or corrected.}
+\label{tab:rvstats}
+\begin{center}
+\small
+\begin{tabular}{lccc cc}
+\toprule
+ & \multicolumn{3}{c}{Non-inferiority to \har{}} & \multicolumn{2}{c}{Beat generic RNN? (diff, DM $p$)} \\
+\cmidrule(lr){2-4} \cmidrule(lr){5-6}
+Asset & $\delta$ & CI-upper & pass? & vs \gru{} & vs \lstm{} \\
+\midrule
+.SPX   & 0.0144 & 0.0037 & yes & $-0.0066$ ($p{=}0.069$) & $-0.0140$ ($p{=}0.001$) \\
+.DJI   & 0.0176 & 0.0131 & yes & $-0.0045$ ($p{=}0.160$) & $-0.0122$ ($p{=}0.001$) \\
+.FTSE  & 0.0156 & 0.0058 & yes & $-0.0002$ ($p{=}0.450$) & $-0.0049$ ($p{=}0.127$) \\
+.GDAXI & 0.0096 & 0.0037 & yes & $-0.0004$ ($p{=}0.363$) & $-0.0048$ ($p{=}0.033$) \\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{table}
+
+\textbf{But it does not significantly beat the generic chrono-RNNs.} The mechanism is numerically at least as accurate as both RNNs on every asset (\mrngeom{}$-$baseline $<0$ throughout; \cref{tab:rvstats}). Against the \emph{\lstm{}} the advantage is significant on 3/4 assets at raw thresholds (DM $p \leq 0.033$), and on 2/4 after Holm correction across the four tests (.GDAXI's $0.033$ becomes $0.066$); but against the stronger \emph{\gru{}} it is not significant on \emph{any} asset ($p = 0.07$--$0.45$). Our criterion requires \emph{significantly beating} the generic RNNs; because the \gru{} is not beaten, that requirement is not met.
+
+\textbf{The composed real-data test therefore fails, and the answer to \cref{rq:realdata} is no.} The honest reading: on real volatility the mechanism \emph{matches the \har{} incumbent and the generic chrono-RNNs, but beats neither}. Consistent with that parity, the learned readout weights spread roughly uniformly over the ladder (${\approx}0.08$--$0.10$ per trace) rather than concentrating on \har{}'s characteristic $\{1, 5, 22\}$-day horizons: the mechanism does not rediscover the incumbent's hand-picked timescales, it averages over a redundant bank, which is consistent with earning parity but not an edge.
+
+\textbf{The update-efficiency direction partly carries over to real data.} Update efficiency is the one benefit the mechanism does buy on the synthetic task, so we ask the same question here: does it reach its validation plateau in fewer epochs than the \chronogru{}? We reran the headline pair logging the per-epoch validation curve and measured epochs to a shared bar (the weaker model's best validation MSE, which both models reach). On 3 of the 4 assets the mechanism is faster (${\sim}3.1\times$ on .FTSE, ${\sim}3.5\times$ on .GDAXI, ${\sim}1.3\times$ on .SPX), with one reversal (.DJI, where the \gru{} reaches the bar first); the median ratio is ${\sim}2.2\times$. The direction is thus present on real data, but weaker and less uniform than the synthetic ${\sim}3.9\times$, as expected on a small panel where both models converge within a few dozen epochs. We read it as suggestive corroboration that the update-efficiency bias is not purely an artifact of the synthetic construction, not as a clean replication.
+
+\section{Discussion and limitations}
+
+\textbf{Answers to the research questions.} The evidence is now in place to close the loop on the five questions of \cref{sec:intro}.
+\begin{itemize}
+\item \Cref{rq:capability} (capability): \textbf{no}. The mechanism plateaus lower on all ten instances but by less than the capability margin (${\approx}0.017$ pooled), so the criterion is met on 0/10 (\cref{sec:ktr-results-cap}).
+\item \Cref{rq:updateeff} (update efficiency): \textbf{yes}. A median 116 versus 458 epochs to near-Bayes accuracy, ${\approx}4\times$ fewer training steps at fixed data, uniform on 10/10 instances (sign test $p \approx 0.001$ against both baselines), and at least $3.9\times$ under every baseline learning rate (\cref{sec:ktr-results-eff}).
+\item \Cref{rq:wallclock} (wall-clock): \textbf{no}. The un-fused recurrence is ${\approx}99\times$ slower per epoch, so reaching equal accuracy costs ${\approx}25\times$ more wall-clock (\cref{sec:ktr-results-clock}).
+\item \Cref{rq:readout} (readout): \textbf{no}. The MLP readout is at least as good as the spline readout at matched budget (\cref{sec:ktr-results-readout}).
+\item \Cref{rq:realdata} (real data): \textbf{no}. The mechanism is non-inferior to \har{} on 4/4 assets, but it beats neither \har{} nor the \gru{} (\cref{sec:rv-results}).
+\end{itemize}
+
+\textbf{Synthesis.} Under controls tight enough to overturn two of our own intermediate positives (\cref{sec:ktr-results-cap,sec:rv-results}), the fixed multi-timescale memory is an \textbf{update-efficiency} bias: ${\sim}4\times$ fewer gradient updates to near-Bayes accuracy at fixed data, uniform in direction across task instances and baseline learning rates. It is \emph{not} a capability bias (a best-tuned \chronogru{} reaches a plateau only marginally above the mechanism's, uniformly but below the capability margin, so the criterion is not met at convergence), and it is \emph{not} a wall-clock win (the un-fused recurrence costs ${\sim}25\times$ more training time at equal accuracy). On real volatility it achieves parity with a strong domain incumbent, not superiority. The spline/KAN elaboration is superfluous throughout: the memory does the work.
+
+\textbf{When should the bias help?} In data-limited or update-limited regimes where compute is cheap relative to data, \emph{and} where the target plausibly has genuine beyond-window multi-timescale structure of the kind the admission rule of \cref{sec:rv-setup} screens for. Where data is plentiful and compute is the binding constraint, a well-tuned gated RNN is the better tool by our own measurements.
+
+\textbf{Limitations.} We state them rather than bury them. (i) The synthetic evidence base is $N{=}10$ task instances ($\times$ 5 seeds): the ${\sim}4\times$ update-efficiency direction is uniform across all ten and now statistically significant (sign test $p \approx 0.001$ against both baselines), but it remains a result within a \emph{single} synthetic task family (one white-box generator class, not a suite of tasks). (ii) The ${\sim}25\times$ wall-clock cost is a real deployment limitation absent a fused kernel. (iii) The real-data scope is 4 assets at horizon $H{=}1$; the larger planned 24-asset, multi-horizon panel is unrun. (iv) The capability criterion is not met: this is a genuine negative result about the bias, not merely an absence of evidence. (v) Parameter matching is not state matching: at equal parameter count the mechanism carries far more recurrent state (${\approx}300$ trace variables) than the \gru{} (${\approx}36$). We regard this extra fixed state as part of the multi-timescale bias under test, not a confound (the traces have no learned recurrent weights), but flag that the comparison equalises parameters, not state dimension.
+
+\section{Related work}
+
+\textbf{Multi-timescale and leaky memory.} Leaky-integrator units and banks of fixed timescales in recurrent networks have a long history \citep{leaky_rnn}; the MRN studied here is a deliberately minimal member of this family (diagonal, fixed, geometric). The Clockwork RNN \citep{clockwork} hard-codes a closely related prior by partitioning its recurrent state into modules updated at fixed, exponentially spaced clock rates. Legendre Memory Units \citep{lmu} fix the recurrent dynamics to an optimal continuous-time polynomial compression of a sliding window, learning only the maps around the fixed memory. Chrono and related gate initialisations \citep{chrono_init} inject a comparable timescale prior into gated RNNs, which is exactly why we adopt them for the baselines: the comparison is between two carriers of the same prior. State-space sequence models \citep{ssm} likewise build long memory from structured, slowly decaying linear dynamics, and Mega \citep{mega} carries the fixed exponential-moving-average ingredient itself into attention models as damped-EMA sublayers; our results suggest asking of any such architecture \emph{which} of capability, update efficiency, or wall-clock its timescale structure actually buys. Echo-state networks \citep{esn} pair fixed recurrence with a trained linear readout; our multi-leak \esn{} control shows that this combination is insufficient on KT-R, isolating the learned nonlinear mixing layer as load-bearing. Windowed convolutional models \citep{tcn} provide the complementary control: they certify the analytic window floor empirically.
+
+\textbf{Spline readouts.} Kolmogorov--Arnold-style spline parameterisations \citep{kan} are an increasingly popular drop-in for MLP components; the readout comparison of \cref{sec:ktr-results-readout} is a controlled negative for that substitution in this setting.
+
+\textbf{Realized volatility.} The \har{} model \citep{har_model} remains the standard strong incumbent for realized-variance forecasting on panels such as the Oxford-Man library \citep{realized_vol}, evaluated under robust losses such as QLIKE \citep{qlike}; our real-data protocol follows that practice. Notably, \har{} is itself an instance of the bias class studied here, a fixed bank of multi-timescale (daily, weekly, monthly) averages read out linearly, so the parity result of \cref{sec:rv-results} pits the generic bias against a hand-tuned member of the same class.
+
+\textbf{Evaluation methodology.} Our protocol is organised around explicit decision criteria, baselines tuned and run to convergence, time-to-target statistics guarded against survivorship, and criteria that fail reported with the same prominence as those that pass.
+
+\section{Conclusion}
+
+We posed five questions about a fixed multi-timescale memory and answered them under a controlled evaluation. Exactly one answer is yes: the bias buys a ${\sim}4\times$ gradient-update efficiency advantage over best-tuned, chrono-initialised gated RNNs on a task that provably requires beyond-window memory (\cref{rq:updateeff}), and nothing else survives. It is not a capability advantage (\cref{rq:capability}), not a wall-clock advantage (\cref{rq:wallclock}), not improved by a spline readout (\cref{rq:readout}), and not better than the incumbent on real volatility, where it achieves parity (\cref{rq:realdata}). \emph{Multi-timescale memory trades compute for update efficiency at fixed data.} We release KT-R, its analytic window floor, and the full evaluation protocol as a benchmark: other claimed temporal inductive biases can now be asked the same three-way question (capability, updates, or clock?) under the same controls.
+
+\subsubsection*{Reproducibility statement}
+All KT-R instances are generated from deterministic hash-pinned seeds; the analytic window-optimal floor is computed in closed form by released code; the real-data panel is a hash-pinned snapshot of the public Oxford-Man realized library. The decision criteria, learning-rate grids, budgets, and the near-Bayes threshold are stated in full in the paper and its appendices, and every number in the paper is derivable from the released run logs. Anonymised code reproducing all tables and figures (single shared trainer, deterministic seeds, held-10 crossing analysis) accompanies the submission.
+
+\subsubsection*{Broader impact statement}
+This work evaluates a temporal inductive bias on a synthetic diagnostic task and on daily realized-volatility forecasting with public data; we see no significant risk of harm from the methods or findings. Any deployment of volatility-forecasting models informed by this study should be validated out-of-sample on the target regime before use.
+
+\bibliography{main}
+\bibliographystyle{tmlr}
+
+\appendix
+
+\section{Per-learning-rate baseline sweep}
+\label{app:tables}
+
+\Cref{tab:lrsweep} reports the full learning-rate sweep behind \cref{sec:ktr-results-eff}: reach counts at the near-Bayes target ($\enmse \leq 0.05$, held-10), median epochs-to-target over reaching runs, and median plateau (best validation eNMSE), for each model and learning rate. Baselines were run at 3000 epochs / patience 300; the mechanism at 800 epochs / patience 150 (49 of 50 runs early-stopped; 1 hit the cap). Rates 0.001 and 0.002 were added below the original grid floor during revision, to check that the \gru{}'s headline rate is not a grid-boundary optimum. Medians computed over minority-reaching subsets (reach $< 26/50$) are survivorship-optimistic and are italicised. The per-instance breakdown at the headline configuration is \cref{tab:perinst} in the main text.
+
+\begin{table}[h]
+\caption{KT-R learning-rate sweep at the near-Bayes target ($\enmse \leq 0.05$, held-10 crossings), $N{=}10$ instances $\times$ 5 seeds. Reach $=$ runs of 50 attaining the target; epochs $=$ median over reaching runs (italics: minority-reaching, survivorship-optimistic); plateau $=$ median best validation eNMSE. The \gru{}'s fastest median (lr 0.005) is a majority-reaching rate, and the two rates added below the old floor (0.001, 0.002) are slower, so 0.005 is a genuine interior optimum.}
+\label{tab:lrsweep}
+\begin{center}
+\small
+\begin{tabular}{llccc}
+\toprule
+Model & lr & Reach (of 50) & Median epochs to 0.05 & Plateau eNMSE \\
+\midrule
+\mrngeom{} & 0.02 (grid-selected) & 43 & 116 & 0.024 \\
+\midrule
+\chronogru{}  & 0.001 & 40 & 700 & 0.037 \\
+\chronogru{}  & 0.002 & 39 & 508 & 0.035 \\
+\chronogru{}  & 0.005 (fastest) & 34 & 458 & 0.041 \\
+\chronogru{}  & 0.01  & 18 & \emph{542} & 0.055 \\
+\chronogru{}  & 0.02  & 6  & \emph{1446} & 0.073 \\
+\midrule
+\chronolstm{} & 0.001 & 23 & \emph{1118} & 0.054 \\
+\chronolstm{} & 0.002 & 34 & 668 & 0.040 \\
+\chronolstm{} & 0.005 (fastest) & 35 & 519 & 0.038 \\
+\chronolstm{} & 0.01  & 20 & \emph{719} & 0.057 \\
+\chronolstm{} & 0.02  & 9  & \emph{1260} & 0.065 \\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{table}
+
+\begin{table}[h]
+\caption{Per-instance breakdown vs the \chronolstm{} at the near-Bayes target ($\enmse \leq 0.05$, held-10), $N{=}10$ instances $\times$ 5 seeds, \lstm{} at its best learning rate (0.005). The mechanism is faster on 10/10 instances (one-sided sign test $p \approx 0.001$), matching the vs-\gru{} result of \cref{tab:perinst}. This is the evidence behind the ``against both baselines'' significance claim.}
+\label{tab:perinst-lstm}
+\begin{center}
+\small
+\begin{tabular}{c cc cc l}
+\toprule
+ & \multicolumn{2}{c}{\mrngeom} & \multicolumn{2}{c}{\chronolstm{} (lr 0.005)} & \\
+\cmidrule(lr){2-3} \cmidrule(lr){4-5}
+Instance & epochs & reach & epochs & reach & Ratio \\
+\midrule
+0 & 300 & 3/5 & 1510 & 1/5 & ${\sim}5.0\times$ \\
+1 & 113 & 5/5 & 396  & 5/5 & $3.5\times$ \\
+2 & 116 & 5/5 & 484  & 4/5 & $4.2\times$ \\
+3 & 156 & 3/5 & 436  & 1/5 & $2.8\times$ \\
+4 & 140 & 3/5 & 660  & 4/5 & $4.7\times$ \\
+5 & 86  & 5/5 & 596  & 4/5 & $6.9\times$ \\
+6 & 122 & 5/5 & 393  & 5/5 & $3.2\times$ \\
+7 & 95  & 5/5 & 972  & 3/5 & $10.2\times$ \\
+8 & 118 & 5/5 & 390  & 5/5 & $3.3\times$ \\
+9 & 106 & 4/5 & 325  & 3/5 & $3.1\times$ \\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{table}
+
+\section{Architecture and training hyperparameters}
+\label{app:hyper}
+
+\Cref{tab:hyper} lists the configuration of the mechanism (\cref{sec:mechanism}) and of the baselines used throughout the KT-R study.
+
+\begin{table}[h]
+\caption{Hyperparameters for the KT-R experiments. All models share the single trainer path (29 gradient updates per epoch on byte-identical data), the Adam optimiser with reduce-on-plateau annealing (factor 0.5, floor $10^{-6}$), and early stopping on validation loss.}
+\label{tab:hyper}
+\begin{center}
+\small
+\begin{tabular}{l p{9.4cm}}
+\toprule
+\textbf{MRN (mechanism)} & \\
+\midrule
+Input dimension $D$ & 8 \\
+Hidden width $H$ & 16 (small tier, ${\approx}5.0$k parameters) \\
+Hidden activation & logistic sigmoid \\
+Memory banks & input bank $+$ hidden bank \\
+Traces per bank $K$ & 12 \\
+Trace rates & geometric ladder $r_i = 2^{-i}$ (reach ${\approx}2048$ steps; fixed, not learned) \\
+Memory projections & linear, learned (one per trace) \\
+Output readout & linear (\mrngeom); MLP (\mrnmlp); spline/KAN (\mrkan) \\
+Readout-variant details & \mrnmlp: MLP readout hidden 18 (small), 34 (tier M); \mrkan: spline grid size 3 on $[-3,3]$, cubic B-splines \\
+\midrule
+\textbf{Baselines} & \\
+\midrule
+\gru{} / \lstm{} & parameter-matched, ${\approx}$4.8--5.1k parameters (small tier; $H{=}36$ \gru{}, $H{=}31$ \lstm{}); cuDNN \\
+Chrono initialisation & gate biases spanning task timescales, $t_{\max} \approx 2048$ \\
+Multi-leak \esn{} & fixed random reservoir, multiple leak rates, optimal linear readout; \\
+ & reservoir 160 units; per-unit leak rates $\alpha_i = 1/\tau_i$, $\tau_i$ log-spaced over $[2,2048]$; spectral radius 0.9; ridge readout \\
+\tcn{} & windowed control: 16 channels, 8 dilated layers, kernel 5, trained on length-625 windows (receptive field ${\approx}1021 > 625$) \\
+Readout-comparison tier & ${\approx}$17k parameters (tier M) \\
+\midrule
+\textbf{Training (shared)} & \\
+\midrule
+Optimiser & Adam; lr grid $\{0.005, 0.01, 0.02\}$ (mechanism), extended to $\{0.001, 0.002, 0.005, 0.01, 0.02\}$ for the \gru{}/\lstm{} baselines \\
+Schedule & reduce-on-plateau, annealing to $10^{-6}$ floor \\
+BPTT & truncated, full gradient connectivity across the truncation window; \\
+ & truncation 256 steps; 96 parallel streams (batch 96); ${\approx}7{,}292$ steps/stream (${\approx}$700k total) $\Rightarrow$ 29 updates/epoch \\
+Budget: \mrngeom & 800 epochs, patience 150 (1/50 runs hit the cap) \\
+Budget: \gru{}/\lstm{} & 3000 epochs, patience 300 \\
+Updates per epoch & 29 (byte-identical batches across models) \\
+Data splits & train ${\approx}$700k steps ($\times 96$ streams); val 48 seqs $\times 6{,}000$ (3{,}500 burn-in); test 256 seqs $\times 12{,}000$ (8{,}000 burn-in) \\
+Hardware \& timing & single NVIDIA L40 (48\,GB). Per-epoch cost is the median of $\mathrm{wall\_clock\_s}/\mathrm{epochs\_run}$ over the 50 runs per model (warmup not excluded). The \gru{}/\lstm{} sub-$0.15$\,s cuDNN epoch is small enough to carry GPU-contention noise; the mechanism's ${\approx}12$\,s epoch is compute-bound and stable, so the ${\sim}99\times$ ratio is noisy at the leading digit but robust in order of magnitude. \\
+\bottomrule
+\end{tabular}
+\end{center}
+\end{table}
+
+\section{Window-optimal floor: derivation sketch}
+\label{app:floor}
+
+In the construction of \cref{sec:task}, each latent target is a normalised EMA of a white Gaussian input channel: $u_t = c_r \sum_{k \geq 0} (1-r)^k x_{t-k}$ with $c_r$ chosen so $\Var(u_t) = 1$. For any window length $L$, split the trace into a within-window part and a tail,
+\[
+u_t \;=\; u_t^{\leq L} + u_t^{> L},
+\qquad
+u_t^{> L} = c_r \sum_{k \geq L} (1-r)^k x_{t-k},
+\]
+where $u_t^{\leq L}$ is a deterministic function of the window $x_{t-L+1{:}t}$ and $u_t^{> L}$ is zero-mean Gaussian, independent of the window, with variance $(1-r)^{2L} \approx e^{-2L/\tau}$ for $\tau \approx 1/r$. This tail variance is negligible for $\tau \ll L$ and order-one when $\tau \gtrsim L$, which is precisely how KT-R is constructed: the validity constraint places the two fast truth EMAs so their tails are below $10^{-3}$ at $L \approx 625$, while the slow $\tau_3$ sits in the gap between $L$ and the ladder reach (${\approx}2048$), leaving a substantial unresolvable component.
+
+The Bayes-within-window predictor is $\hat{y}^{\star}(x_{t-L+1{:}t}) = \E\big[\,y_t \mid x_{t-L+1{:}t}\,\big]$ applied to \cref{eq:task}. Because the tails are zero-mean Gaussian and independent of the window, the conditional expectations of the product term $u_1 u_3$ and the saturating term $\tanh(2u_2)$ reduce to closed forms up to one-dimensional Gaussian integrals, and the resulting minimal within-window MSE (hence the floor eNMSE via \cref{eq:enmse} of \cref{sec:metric}) is computed exactly for each instance's timescale draw, giving ${\approx}0.284 / 0.235 / 0.290$ on the three original instances (instances 0--2). No predictor whose output is a function of the last $L$ inputs can achieve lower error, regardless of capacity or training budget; the trained \tcn{}'s $0.371 / 0.297 / 0.330$ (\cref{sec:ktr-results-window}) empirically corroborates the cap from above.
+
+\section{Realized-volatility admission rule}
+\label{app:admission}
+
+The admission rule depends only on spectral properties of a candidate series, never on model results: it states which series the multi-timescale bias should apply to. A series is admitted iff it passes all three spectral predicates:
+\begin{itemize}
+\item \textbf{A1 (long memory):} slowly decaying autocorrelation mass consistent with long-memory behaviour, as expected of realized variance;
+\item \textbf{A2 (smooth ACF):} an autocorrelation function that decays smoothly rather than oscillating;
+\item \textbf{A3 (no seasonal comb):} no comb of seasonal harmonics in the spectrum.
+\end{itemize}
+Exact thresholds: \textbf{A1} (long memory, estimated with the Geweke--Porter-Hudak log-periodogram estimator, GPH, \citealp{gph}) requires fractional order $d$ with $90\%$ CI lower bound $>0.10$; \textbf{A2} (smooth, long-tailed ACF) requires ACF tail-mass $\geq 0.50$ and maximum rebound over lags $k\in[2,100]$ $\leq 0.10$; \textbf{A3} (no seasonal comb) requires the maximum seasonal-comb ratio $<6$. Admit iff A1 $\wedge$ A2 $\wedge$ A3; the ETTh1 hourly electricity-transformer control \citep{informer} fails A2 and A3 (comb ratio ${\approx}210$ at the daily period). The rule admits all realized-volatility assets in the panel and rejects the seasonal negative control (ETTh1, an hourly series with strong daily/weekly seasonality). The interpretation is as follows: on admitted series the bias is claimed to be applicable (and \cref{sec:rv-results} tests what ``applicable'' delivers: parity with \har{}, not superiority); on rejected series no claim is made.
+
+\end{document}

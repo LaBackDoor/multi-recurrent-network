@@ -1,0 +1,68 @@
+\documentclass[10pt]{article} % For LaTeX2e
+\usepackage{tmlr}
+% If accepted, instead use the following line for the camera-ready submission:
+%\usepackage[accepted]{tmlr}
+% To de-anonymize and remove mentions to TMLR (for example for posting to preprint servers), instead use the following:
+%\usepackage[preprint]{tmlr}
+
+% Optional math commands from https://github.com/goodfeli/dlbook_notation.
+\input{math_commands.tex}
+
+\usepackage{hyperref}
+\usepackage{url}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amssymb}
+\usepackage{amsthm}
+\theoremstyle{definition}
+\newtheorem{researchquestion}{RQ}
+\usepackage{cleveref}
+\crefname{researchquestion}{RQ}{RQs}\Crefname{researchquestion}{RQ}{RQs}
+\crefname{figure}{Figure}{Figures}\Crefname{figure}{Figure}{Figures}
+\crefname{table}{Table}{Tables}\Crefname{table}{Table}{Tables}
+\crefname{equation}{Equation}{Equations}\Crefname{equation}{Equation}{Equations}
+\crefname{section}{Section}{Sections}\Crefname{section}{Section}{Sections}
+
+% Local macros
+\newcommand{\enmse}{\operatorname{eNMSE}}
+% Model and baseline names: defined here so a single edit renames them everywhere.
+\newcommand{\mrngeom}{\texttt{mrn\_geom}}
+\newcommand{\mrnmlp}{\texttt{mrn\_mlp}}
+\newcommand{\mrnlinear}{\texttt{mrn\_linear}}
+\newcommand{\mrneqreach}{\texttt{mrn\_eqreach}}
+\newcommand{\mrkan}{\texttt{mrkan}}
+\newcommand{\gru}{GRU}
+\newcommand{\lstm}{LSTM}
+\newcommand{\chronogru}{chrono-GRU}
+\newcommand{\chronolstm}{chrono-LSTM}
+\newcommand{\esn}{ESN}
+\newcommand{\lru}{LRU}
+\newcommand{\tcn}{TCN}
+\newcommand{\har}{HAR}
+\newcommand{\harlog}{HAR-log}
+
+\title{A Fixed Multi-Timescale Memory Buys Fewer Training Steps, Not a Capability Gain}
+
+% Authors are anonymized automatically by the tmlr package
+% (submission mode). Do not add an \author block before acceptance.
+
+\def\month{MM}  % Insert correct month for camera-ready version
+\def\year{YYYY} % Insert correct year for camera-ready version
+\def\openreview{\url{https://openreview.net/forum?id=XXXX}} % Insert correct link to OpenReview for camera-ready version
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+A fixed \emph{multi-timescale memory}, a bank of leaky-integrator (exponential moving average) traces at geometrically spaced, non-learned time constants read into a learned network, is a widely used inductive bias for long-range temporal tasks. We ask what, if anything, this popular bias actually buys over well-tuned gated RNNs, separating three benefits that are routinely conflated: higher accuracy (capability), fewer gradient updates at fixed data (update efficiency), and less training time (wall-clock efficiency). We answer on a white-box synthetic task constructed so that the Bayes-optimal predictor provably requires memory beyond the affordable input window ($L{\approx}625$ in our setup), against parameter-matched, chrono-initialised baselines run to convergence at their best learning rates. The answer has three parts. Fewer training steps: yes. The mechanism reaches near-Bayes accuracy in a median 116 epochs versus 458 for the \gru{}, ${\approx}4\times$ fewer gradient updates, uniform in direction across all ten task instances (a one-sided sign test gives $p \approx 0.001$ against the \gru{} and against the \lstm{}; the seven instances added as confirmation, holding out the three that generated the hypothesis, give $p \approx 0.008$ on their own) and at least $3.9\times$ under every baseline learning rate on our extended five-rate grid. The direction is not an artifact of the task's moving-average structure: it replicates on a second family whose slow latent is a damped oscillation, with the mechanism faster to near-Bayes on all five instances ($p \approx 0.031$). A capability gain: no. The mechanism is in fact significantly more accurate at convergence, plateauing lower than a best-tuned \gru{} on all ten instances (sign test $p\approx0.001$), but by a small and uniform margin (${\approx}0.017$ pooled excess normalised MSE), never the full $0.05$ near-Bayes band (its own width) that our capability criterion requires it to clear on a majority of instances: it learns faster, then lands only marginally below where the baseline lands, not somewhere the baseline cannot reach. Less wall-clock: no. In our (un-fused) implementation the recurrence is ${\approx}99\times$ slower per epoch, so reaching equal accuracy costs ${\approx}25\times$ more wall-clock time; because the per-update arithmetic is comparable to the \gru{}'s, this gap largely reflects missing kernel fusion rather than an intrinsic cost (a same-family linear recurrence carrying the identical multi-timescale prior trains over $40\times$ faster per epoch), though we do not build the fused kernel that would close it for the mechanism itself. Two further checks bound the claim: a spline (KAN) readout on the same memory does no better than a plain MLP readout even trained to convergence (a within-tier comparison on two instances, so a scoped ablation rather than a panel-wide result), and on real realized-volatility forecasting (a 24-asset Oxford-Man panel) the mechanism is non-inferior to the \har{} incumbent on 20 of 24 assets (18 under the relative margin alone) but beats neither \har{} nor a generic \gru{}, and the synthetic update-efficiency advantage does not reliably carry over to this small-sample real-data setting. In this minimal form, the mechanism buys fewer training steps, not a capability gain, and pays for them in wall-clock; controls show the advantage needs both parts of this specific architecture (the geometrically spaced fixed ladder and the learned nonlinear recurrence), not any fixed-timescale bias. We release the task, its analytic window-optimal floor, and the full protocol as KT-R, a benchmark on which the same three-way question can be asked of other temporal inductive biases.
+\end{abstract}
+
+\input{body_main.tex}
+
+\bibliography{main}
+\bibliographystyle{tmlr}
+
+\appendix
+\input{body_appendix.tex}
+\end{document}

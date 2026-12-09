@@ -1,0 +1,6 @@
+[osc_freeze] inst0: taus=[2.5, 42.1, 1390.1] period=521 floor_opt=0.259 floor_lin=0.674 bayes_nmse=0.100
+[osc_freeze] inst1: taus=[9.7, 78.8, 1567.2] period=689 floor_opt=0.260 floor_lin=0.676 bayes_nmse=0.100
+[osc_freeze] inst2: taus=[11.2, 84.0, 1364.0] period=474 floor_opt=0.235 floor_lin=0.670 bayes_nmse=0.100
+[osc_freeze] inst3: taus=[5.5, 169.9, 1650.4] period=613 floor_opt=0.294 floor_lin=0.680 bayes_nmse=0.100
+[osc_freeze] inst4: taus=[2.2, 39.0, 1431.7] period=357 floor_opt=0.255 floor_lin=0.673 bayes_nmse=0.100
+[osc_freeze] done

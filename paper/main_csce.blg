@@ -1,0 +1,49 @@
+This is BibTeX, Version 0.99d (TeX Live 2022/dev/Debian)
+Capacity: max_strings=200000, hash_size=200000, hash_prime=170003
+The top-level auxiliary file: main_csce.aux
+The style file: splncs04.bst
+Database file #1: main.bib
+Warning--missing publisher in leaky_rnn
+Warning--can't use both volume and number fields in informer
+You've used 22 entries,
+            2850 wiz_defined-function locations,
+            706 strings with 8475 characters,
+and the built_in function-call counts, 12538 in all, are:
+= -- 955
+> -- 514
+< -- 14
++ -- 215
+- -- 188
+* -- 799
+:= -- 1659
+add.period$ -- 23
+call.type$ -- 22
+change.case$ -- 186
+chr.to.int$ -- 0
+cite$ -- 24
+duplicate$ -- 1109
+empty$ -- 1100
+format.name$ -- 206
+if$ -- 2660
+int.to.chr$ -- 0
+int.to.str$ -- 22
+missing$ -- 239
+newline$ -- 72
+num.names$ -- 44
+pop$ -- 505
+preamble$ -- 1
+purify$ -- 138
+quote$ -- 0
+skip$ -- 298
+stack$ -- 0
+substring$ -- 539
+swap$ -- 579
+text.length$ -- 14
+text.prefix$ -- 0
+top$ -- 0
+type$ -- 88
+warning$ -- 2
+while$ -- 87
+width$ -- 24
+write$ -- 212
+(There were 2 warnings)

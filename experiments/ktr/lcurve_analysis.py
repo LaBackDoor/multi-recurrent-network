@@ -16,21 +16,28 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
-LCURVE = "experiments/ktr/_lcurve/results"      # mrn_geom (lr 0.02)
-LRSWEEP = "experiments/ktr/_lrsweep/results"     # gru/lstm x {0.005,0.01,0.02}
+LCURVE = "experiments/ktr/_lcurve/results"      # mrn_geom (lr 0.02), inst0-2
+LRSWEEP = "experiments/ktr/_lrsweep/results"     # gru/lstm x {0.005,0.01,0.02}, inst0-2
+EXPAND = "experiments/ktr/_expand/results"       # N->10 (inst3-9) + low-lr {0.001,0.002} extension
+MRN_DIRS = [LCURVE, EXPAND]
+RNN_DIRS = [LRSWEEP, EXPAND]
+LR_GRID = [0.001, 0.002, 0.005, 0.01, 0.02]
 HELD = 10                                        # epochs a crossing must persist to count
 NEAR_BAYES = 0.05
 COLORS = {"mrn_geom": "#1b7837", "gru": "#762a83", "lstm": "#e08214"}
 
-def load_curves(pat, results_dir):
+def load_curves(pat, results_dirs):
+    if isinstance(results_dirs, str):
+        results_dirs = [results_dirs]
     out = {}
-    for f in glob.glob(f"{results_dir}/{pat}"):
-        if "_cfg_" in f:
-            continue
-        r = json.load(open(f))
-        if r.get("val_enmse_curve"):
-            spe = (r["wall_clock_s"] / r["epochs_run"]) if r.get("epochs_run") else np.nan
-            out[r["run_id"]] = (np.asarray(r["val_enmse_curve"], float), spe)
+    for rd in results_dirs:
+        for f in glob.glob(f"{rd}/{pat}"):
+            if "_cfg_" in f:
+                continue
+            r = json.load(open(f))
+            if r.get("val_enmse_curve"):
+                spe = (r["wall_clock_s"] / r["epochs_run"]) if r.get("epochs_run") else np.nan
+                out[r["run_id"]] = (np.asarray(r["val_enmse_curve"], float), spe)
     return out
 
 def held_epoch_to(curve, target, H=HELD):
@@ -45,7 +52,7 @@ def held_epoch_to(curve, target, H=HELD):
     return None
 
 # --- mrn_geom (lr 0.02) ---
-mrn = load_curves("S_mrn_geom_i*_s*.json", LCURVE)
+mrn = load_curves("S_mrn_geom_i*_s*.json", MRN_DIRS)
 mrn_curves = [c for c, _ in mrn.values()]
 mrn_spe = np.nanmedian([s for _, s in mrn.values()])
 
@@ -59,8 +66,8 @@ best = {}
 print("=== PER-LR baseline sweep (reach-rate & median held-epochs to near-Bayes) ===")
 for model in ["gru", "lstm"]:
     per_lr = {}
-    for lr in [0.005, 0.01, 0.02]:
-        runs = load_curves(f"S_{model}_lr{lr}_i*_s*.json", LRSWEEP)
+    for lr in LR_GRID:
+        runs = load_curves(f"S_{model}_lr{lr}_i*_s*.json", RNN_DIRS)
         if len(runs) < 15:
             continue
         curves_l = [c for c, _ in runs.values()]
@@ -70,8 +77,17 @@ for model in ["gru", "lstm"]:
         plat = np.median([c.min() for c in curves_l])
         per_lr[lr] = (med, curves_l, np.nanmedian([s for _, s in runs.values()]), len(ep), plat)
     if per_lr:
-        # max reachers, tie-broken by fewest median epochs
-        blr = max(per_lr, key=lambda k: (per_lr[k][3], -per_lr[k][0]))
+        # Un-handicap the baseline: give it its FASTEST lr among those that
+        # reach the target RELIABLY (>=50% of runs), so the fast median is not a
+        # survivorship artifact. Picking highest-reach alone (the N=3 proxy) can
+        # select a slow-but-steady lr at N=10 and INFLATE the ratio in the
+        # mechanism's favor; the conservative, baseline-favorable choice is the
+        # fastest lr the baseline can reliably reach. (At N=3 these coincided.)
+        RELIABLE = 0.5
+        reliable = {k: v for k, v in per_lr.items()
+                    if v[0] != np.inf and v[3] >= RELIABLE * len(v[1])}
+        pool = reliable or per_lr
+        blr = min(pool, key=lambda k: pool[k][0])   # fastest median held-epochs
         best[model] = (blr, per_lr[blr][1], per_lr[blr][2])
         for lr in sorted(per_lr):
             m_, _, _, n_, p_ = per_lr[lr]
@@ -124,9 +140,13 @@ for m in ["mrn_geom", "gru", "lstm"]:
     ax.plot(x, med, color=COLORS[m], lw=2, label=f"{m} (lr {lrs[m]}, plateau {plateau[m]:.3f})")
     ax.fill_between(x, lo, hi, color=COLORS[m], alpha=0.15)
 ax.set_yscale("log"); ax.set_xscale("log")
-ax.set_xlabel("training epoch (= gradient updates at fixed data)"); ax.set_ylabel("val eNMSE (median, IQR)")
-ax.set_title("KT-R sample efficiency (best-lr baselines, held-10; 3 inst x 5 seeds)")
+ax.set_xlabel("training epoch (log scale)"); ax.set_ylabel("val eNMSE (median, IQR)")
+ax.set_title("KT-R update efficiency (best-lr baselines, held-10; 10 inst x 5 seeds)")
 ax.axhline(NEAR_BAYES, ls="--", c="gray", lw=0.8); ax.text(1.2, NEAR_BAYES*1.05, "0.05", color="gray", fontsize=8)
 ax.legend(frameon=False, fontsize=8); ax.grid(True, which="both", alpha=0.2)
 fig.tight_layout(); fig.savefig("experiments/ktr/sample_efficiency.png", dpi=140)
+import os as _os
+if _os.path.isdir("paper/figures"):
+    fig.savefig("paper/figures/sample_efficiency.pdf")   # vector, used by the paper
+    print("figure -> paper/figures/sample_efficiency.pdf")
 print("\nfigure -> experiments/ktr/sample_efficiency.png")

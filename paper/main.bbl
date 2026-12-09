@@ -1,0 +1,156 @@
+\begin{thebibliography}{22}
+\providecommand{\natexlab}[1]{#1}
+\providecommand{\url}[1]{\texttt{#1}}
+\expandafter\ifx\csname urlstyle\endcsname\relax
+  \providecommand{\doi}[1]{doi: #1}\else
+  \providecommand{\doi}{doi: \begingroup \urlstyle{rm}\Url}\fi
+
+\bibitem[Andersen et~al.(2003)Andersen, Bollerslev, Diebold, and
+  Labys]{realized_vol}
+Torben~G. Andersen, Tim Bollerslev, Francis~X. Diebold, and Paul Labys.
+\newblock Modeling and forecasting realized volatility.
+\newblock \emph{Econometrica}, 71\penalty0 (2):\penalty0 579--625, 2003.
+
+\bibitem[Bai et~al.(2018)Bai, Kolter, and Koltun]{tcn}
+Shaojie Bai, J.~Zico Kolter, and Vladlen Koltun.
+\newblock An empirical evaluation of generic convolutional and recurrent
+  networks for sequence modeling.
+\newblock \emph{arXiv preprint arXiv:1803.01271}, 2018.
+
+\bibitem[Bouthillier et~al.(2021)Bouthillier, Delaunay, Bronzi, Trofimov,
+  Nichyporuk, Szeto, Mohammadi~Sepahvand, Raff, Madan, Voleti, Ebrahimi~Kahou,
+  Michalski, Arbel, Pal, Varoquaux, and Vincent]{bouthillier_variance}
+Xavier Bouthillier, Pierre Delaunay, Mirko Bronzi, Assya Trofimov, Brennan
+  Nichyporuk, Justin Szeto, Naz Mohammadi~Sepahvand, Edward Raff, Kanika Madan,
+  Vikram Voleti, Samira Ebrahimi~Kahou, Vincent Michalski, Tal Arbel, Chris
+  Pal, Ga\"el Varoquaux, and Pascal Vincent.
+\newblock Accounting for variance in machine learning benchmarks.
+\newblock In \emph{Proceedings of Machine Learning and Systems (MLSys)}, 2021.
+
+\bibitem[Cho et~al.(2014)Cho, van Merri\"enboer, Gulcehre, Bahdanau, Bougares,
+  Schwenk, and Bengio]{gru}
+Kyunghyun Cho, Bart van Merri\"enboer, Caglar Gulcehre, Dzmitry Bahdanau, Fethi
+  Bougares, Holger Schwenk, and Yoshua Bengio.
+\newblock Learning phrase representations using {RNN} encoder--decoder for
+  statistical machine translation.
+\newblock In \emph{Conference on Empirical Methods in Natural Language
+  Processing (EMNLP)}, 2014.
+
+\bibitem[Corsi(2009)]{har_model}
+Fulvio Corsi.
+\newblock A simple approximate long-memory model of realized volatility.
+\newblock \emph{Journal of Financial Econometrics}, 7\penalty0 (2):\penalty0
+  174--196, 2009.
+
+\bibitem[Dodge et~al.(2019)Dodge, Gururangan, Card, Schwartz, and
+  Smith]{dodge_showyourwork}
+Jesse Dodge, Suchin Gururangan, Dallas Card, Roy Schwartz, and Noah~A. Smith.
+\newblock Show your work: Improved reporting of experimental results.
+\newblock In \emph{Conference on Empirical Methods in Natural Language
+  Processing (EMNLP)}, 2019.
+
+\bibitem[Geweke \& Porter-Hudak(1983)Geweke and Porter-Hudak]{gph}
+John Geweke and Susan Porter-Hudak.
+\newblock The estimation and application of long memory time series models.
+\newblock \emph{Journal of Time Series Analysis}, 4\penalty0 (4):\penalty0
+  221--238, 1983.
+
+\bibitem[Gu et~al.(2022)Gu, Goel, and R\'e]{ssm}
+Albert Gu, Karan Goel, and Christopher R\'e.
+\newblock Efficiently modeling long sequences with structured state spaces.
+\newblock In \emph{International Conference on Learning Representations
+  (ICLR)}, 2022.
+
+\bibitem[Heber et~al.(2009)Heber, Lunde, Shephard, and Sheppard]{oxfordman}
+Gerd Heber, Asger Lunde, Neil Shephard, and Kevin Sheppard.
+\newblock {Oxford-Man Institute's Realized Library}.
+\newblock Oxford-Man Institute of Quantitative Finance, University of Oxford,
+  2009.
+
+\bibitem[Hochreiter \& Schmidhuber(1997)Hochreiter and Schmidhuber]{lstm}
+Sepp Hochreiter and J\"urgen Schmidhuber.
+\newblock Long short-term memory.
+\newblock \emph{Neural Computation}, 9\penalty0 (8):\penalty0 1735--1780, 1997.
+
+\bibitem[Jaeger(2001)]{esn}
+Herbert Jaeger.
+\newblock The ``echo state'' approach to analysing and training recurrent
+  neural networks.
+\newblock Technical Report GMD Report 148, German National Research Center for
+  Information Technology (GMD), 2001.
+
+\bibitem[Kingma \& Ba(2015)Kingma and Ba]{adam}
+Diederik~P. Kingma and Jimmy Ba.
+\newblock Adam: A method for stochastic optimization.
+\newblock In \emph{International Conference on Learning Representations
+  (ICLR)}, 2015.
+
+\bibitem[Koutn\'ik et~al.(2014)Koutn\'ik, Greff, Gomez, and
+  Schmidhuber]{clockwork}
+Jan Koutn\'ik, Klaus Greff, Faustino Gomez, and J\"urgen Schmidhuber.
+\newblock A clockwork {RNN}.
+\newblock In \emph{International Conference on Machine Learning (ICML)}, 2014.
+
+\bibitem[Liu et~al.(2024)Liu, Wang, Vaidya, Ruehle, Halverson, Solja\v{c}i\'c,
+  Hou, and Tegmark]{kan}
+Ziming Liu, Yixuan Wang, Sachin Vaidya, Fabian Ruehle, James Halverson, Marin
+  Solja\v{c}i\'c, Thomas~Y. Hou, and Max Tegmark.
+\newblock {KAN}: Kolmogorov--arnold networks.
+\newblock \emph{arXiv preprint arXiv:2404.19756}, 2024.
+
+\bibitem[Ma et~al.(2023)Ma, Zhou, Kong, He, Gui, Neubig, May, and
+  Zettlemoyer]{mega}
+Xuezhe Ma, Chunting Zhou, Xiang Kong, Junxian He, Liangke Gui, Graham Neubig,
+  Jonathan May, and Luke Zettlemoyer.
+\newblock Mega: Moving average equipped gated attention.
+\newblock In \emph{International Conference on Learning Representations
+  (ICLR)}, 2023.
+
+\bibitem[Melis et~al.(2018)Melis, Dyer, and Blunsom]{melis_sota}
+G\'abor Melis, Chris Dyer, and Phil Blunsom.
+\newblock On the state of the art of evaluation in neural language models.
+\newblock In \emph{International Conference on Learning Representations
+  (ICLR)}, 2018.
+
+\bibitem[Mozer(1992)]{leaky_rnn}
+Michael~C. Mozer.
+\newblock Induction of multiscale temporal structure.
+\newblock In \emph{Advances in Neural Information Processing Systems 4 (NIPS)},
+  pp.\  275--282. 1992.
+
+\bibitem[Orvieto et~al.(2023)Orvieto, Smith, Gu, Fernando, Gulcehre, Pascanu,
+  and De]{lru}
+Antonio Orvieto, Samuel~L. Smith, Albert Gu, Anushan Fernando, Caglar Gulcehre,
+  Razvan Pascanu, and Soham De.
+\newblock Resurrecting recurrent neural networks for long sequences.
+\newblock In \emph{International Conference on Machine Learning (ICML)}, 2023.
+
+\bibitem[Patton(2011)]{qlike}
+Andrew~J. Patton.
+\newblock Volatility forecast comparison using imperfect volatility proxies.
+\newblock \emph{Journal of Econometrics}, 160\penalty0 (1):\penalty0 246--256,
+  2011.
+
+\bibitem[Tallec \& Ollivier(2018)Tallec and Ollivier]{chrono_init}
+Corentin Tallec and Yann Ollivier.
+\newblock Can recurrent neural networks warp time?
+\newblock In \emph{International Conference on Learning Representations
+  (ICLR)}, 2018.
+
+\bibitem[Voelker et~al.(2019)Voelker, Kaji\'c, and Eliasmith]{lmu}
+Aaron~R. Voelker, Ivana Kaji\'c, and Chris Eliasmith.
+\newblock Legendre memory units: Continuous-time representation in recurrent
+  neural networks.
+\newblock In \emph{Advances in Neural Information Processing Systems 32
+  (NeurIPS)}, 2019.
+
+\bibitem[Zhou et~al.(2021)Zhou, Zhang, Peng, Zhang, Li, Xiong, and
+  Zhang]{informer}
+Haoyi Zhou, Shanghang Zhang, Jieqi Peng, Shuai Zhang, Jianxin Li, Hui Xiong,
+  and Wancai Zhang.
+\newblock Informer: Beyond efficient transformer for long sequence time-series
+  forecasting.
+\newblock In \emph{Proceedings of the AAAI Conference on Artificial
+  Intelligence}, volume~35, pp.\  11106--11115, 2021.
+
+\end{thebibliography}
