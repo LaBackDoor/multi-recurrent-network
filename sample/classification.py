@@ -17,6 +17,7 @@ from sklearn.metrics import confusion_matrix, classification_report, accuracy_sc
 from torch.utils.data import Dataset, DataLoader
 import seaborn as sns
 
+from src.model.device import default_device
 from src.model.mrn import MRN
 
 
@@ -151,9 +152,6 @@ def train_epoch(
 
         optimizer.zero_grad()
 
-        # Reset memory at the start of each sequence
-        model.reset_memory()
-
         # Process sequence - we only want the FINAL output for classification
         # return_sequences=False gives us just the last timestep output
         outputs = model(batch_x, return_sequences=False)  # [batch_size, num_classes]
@@ -216,9 +214,6 @@ def evaluate(
         for batch_x, batch_y in data_loader:
             batch_x = batch_x.to(device)
             batch_y = batch_y.to(device)
-
-            # Reset memory
-            model.reset_memory()
 
             # Get final output
             outputs = model(
@@ -403,7 +398,7 @@ def main():
     output_dir.mkdir(parents=True, exist_ok=True)
 
     # Set device
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = default_device()
     print(f"Using device: {device}")
 
     # Load data

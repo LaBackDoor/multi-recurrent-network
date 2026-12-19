@@ -19,6 +19,7 @@ from sklearn.preprocessing import MinMaxScaler, StandardScaler
 from torch.utils.data import DataLoader
 
 from sample.timeseries import TimeSeriesDataset
+from src.model.device import default_device
 from src.model.mrn import MRN
 
 
@@ -118,7 +119,6 @@ class MRNEnsemble:
         for model in self.models:
             model.eval()
             with torch.no_grad():
-                model.reset_memory()
                 pred = model(inputs, return_sequences=True)
                 all_predictions.append(pred)
 
@@ -161,7 +161,6 @@ class MRNEnsemble:
         for model in self.models:
             model.eval()
             with torch.no_grad():
-                model.reset_memory()
                 pred = model(inputs, return_sequences=True)
                 all_predictions.append(pred.cpu().numpy())
 
@@ -262,7 +261,6 @@ def train_single_model(
             batch_y = batch_y.to(device)
 
             optimizer.zero_grad()
-            model.reset_memory()
 
             outputs = model(batch_x, return_sequences=True)
             outputs = outputs.squeeze(-1)
@@ -286,7 +284,6 @@ def train_single_model(
                 batch_x = batch_x.to(device)
                 batch_y = batch_y.to(device)
 
-                model.reset_memory()
                 outputs = model(batch_x, return_sequences=True)
                 outputs = outputs.squeeze(-1)
 
@@ -503,7 +500,7 @@ def main():
     args = parser.parse_args()
 
     # Setup
-    device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+    device = default_device()
     output_dir = Path(args.output_dir)
     output_dir.mkdir(parents=True, exist_ok=True)
 
@@ -598,7 +595,6 @@ def main():
                 batch_x = batch_x.to(device)
                 batch_y = batch_y.to(device)
 
-                model.reset_memory()
                 outputs = model(batch_x, return_sequences=True)
 
                 pred = outputs[:, -1, 0].cpu().numpy()
